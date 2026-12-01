@@ -6,22 +6,22 @@ version = "0.0.0"
 requires-python = ">=3.15,<3.16"
 # 正式環境相依一律 `==`: 這裡是我們同意的版本, 下一次 `uv lock` 才不會在沒人決定的情況下跨 major。
 dependencies = [
-    "fastapi==0.162.4",
+    "fastapi==0.165.0",
     # 不用 `uvicorn[standard]`: 它帶進的 pyyaml 還沒有 Python 3.15 的預編譯檔, 安裝時要現場編譯。
     # 只列出實際用到的加速元件。
-    "uvicorn==0.54.0",
+    "uvicorn==0.55.0",
     "uvloop==0.23.0",
     "httptools==0.9.0",
     # `[asyncio]` 帶進 greenlet: 少了它要到執行期才丟 MissingGreenlet。
-    "sqlalchemy[asyncio]==2.1.8",
+    "sqlalchemy[asyncio]==2.1.9",
     "asyncpg==0.32.0",
-    "pydantic==2.14.3",
-    "pydantic-settings==2.16.2",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.3",
     # migrate 服務用 api 的 image 跑 migration, 所以是正式環境相依。
     "alembic==1.20.1",
     "pyjwt==2.15.1",
     "bcrypt==5.0.0",
-    "python-multipart==0.0.33",
+    "python-multipart==0.0.34",
     "structlog==26.1.0",
     # 排程的 cron 運算式。
     "croniter==7.0.0",
