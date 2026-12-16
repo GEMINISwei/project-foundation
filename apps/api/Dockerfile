@@ -2,7 +2,7 @@ FROM python:3.15-slim
 
 # 容器維持 UTC: log 與資料庫只認 UTC, 當地時間由瀏覽器與排程的 TIMEZONE 設定處理。
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.16 /uv /bin/uv
 
 WORKDIR /app
 
