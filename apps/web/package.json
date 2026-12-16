@@ -38,7 +38,7 @@
     "`@types/node` 跟著執行期的 Node major (.nvmrc)。`vite` 直接列出: 不指定的話樹裡會出現兩個 vite。"
   ],
   "devDependencies": {
-    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.9",
     "@types/node": "^26",
