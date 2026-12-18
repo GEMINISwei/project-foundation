@@ -37,3 +37,15 @@ def test_every_module_is_shaped_the_same():
     for name in MODULES:
         manifest = importlib.import_module(f"modules.{name}.manifest")
         assert manifest.MODULE.name == name
+
+
+def test_only_shared_touches_the_uploads_directory():
+    # 存檔與清理的順序 (先檔案後紀錄、延後刪除) 由 shared/uploads.py 保證, 備份才對得上。
+    # 模組自己寫進這個目錄, 就繞過了這些保證。
+    offenders = [
+        str(path.relative_to(API_ROOT))
+        for package in ("app", "modules")
+        for path in (API_ROOT / package).rglob("*.py")
+        if "/app/uploads" in path.read_text(encoding="utf-8")
+    ]
+    assert not offenders, f"只能經過 shared.uploads 存取上傳的檔案: {offenders}"
