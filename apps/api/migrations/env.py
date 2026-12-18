@@ -11,6 +11,7 @@ import app.registry
 import shared.audit
 import shared.jobs.model
 import shared.rate_limit
+import shared.uploads
 from shared.db.base import Base
 from shared.settings import settings
 

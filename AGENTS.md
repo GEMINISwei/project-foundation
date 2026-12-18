@@ -54,7 +54,8 @@
 - **AUDIT、log 與任務的 payload 只放 id 與固定的代碼**，不放帳號、暱稱或使用者輸入的內容。
   `make e2e check` 會掃描 E2E 用過的值，E2E 沒走到的路徑掃不到。
 - **背景任務必須能重跑**；任務名稱不要改。
-- **上傳的檔案存在 `/app/uploads/<模組>/`**：存到別的路徑，重建容器就消失，也備份不到。
+- **上傳的檔案一律經過 `shared/uploads.py` 的 `save()`**，資料表用外鍵指向 `uploaded_files.id`，不存路徑；
+  刪除只刪自己的紀錄，檔案由每天的清理處理。自己寫檔、改檔或刪檔，備份就可能對不上紀錄。
   `make e2e check` 會列出 E2E 期間寫在 volume 以外的檔案。
 - **schema、路由函式與 enum 的 docstring 會進公開的 API 契約**，不放內部說明。
 - **主機的 reverse proxy 在 repo 之外**：它要覆寫 `X-Real-IP` 與 `X-Forwarded-Proto`，少了不會報錯

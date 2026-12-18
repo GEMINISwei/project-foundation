@@ -287,4 +287,4 @@ make backup restore uploads [檔案]   # 還原上傳的檔案
 - `backups/` 只有執行備份的帳號進得去：備份檔裡有密碼雜湊與 AUDIT。
 - 備份留在主機上不算備份：把 `backups/` 同步到別的地方，並定期做還原演練。CI 每次都會對拋棄式的環境
   實際備份再還原一次（`make e2e check`），驗的是流程還能用；主機上那一份備份能不能還原，要靠演練。
-- 上傳的檔案一律存在 api 容器的 `/app/uploads/<模組>/`：存到別的路徑，重建容器就消失，也備份不到。
+- 上傳的檔案存在 api 與 worker 共用的 volume（`/app/uploads/<模組>/`），一律經過 `shared/uploads.py`（[說明](architecture.md#上傳的檔案)）：存到別的路徑，重建容器就消失，也備份不到。
