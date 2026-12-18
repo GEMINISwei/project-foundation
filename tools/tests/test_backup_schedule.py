@@ -15,6 +15,7 @@ OTHER_JOB = "5 4 * * * /usr/local/bin/renew-certs"
 def crontab(monkeypatch):
     """記住寫進 crontab 的內容, 一開始只有使用者自己的一行。"""
     lines = [OTHER_JOB]
+    monkeypatch.setattr(backup_schedule, "available", lambda: True)
     monkeypatch.setattr(backup_schedule, "read_crontab", lambda: list(lines))
 
     def write(new):
@@ -105,6 +106,17 @@ def test_init_prod_installs_the_default_schedule(crontab, monkeypatch):
     init.run("init", ["prod"])
 
     assert backup_schedule.current(PROJECT) == backup_schedule.DEFAULT
+
+
+def test_a_host_without_crontab_gets_a_warning_instead_of_a_crash(monkeypatch, capsys):
+    monkeypatch.setattr(backup_schedule.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(init, "require_docker", lambda: None)
+    monkeypatch.setattr(init, "write_env", lambda _mode: None)
+
+    init.run("init", ["prod"])
+
+    assert "沒有 crontab" in capsys.readouterr().out
+    assert backup_schedule.current(PROJECT) is None
 
 
 @pytest.mark.parametrize(

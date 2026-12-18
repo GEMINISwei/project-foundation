@@ -433,6 +433,8 @@ def prune(keep: int, *, deploy: bool) -> None:
 
 def schedule(env: dict[str, str], args: list[str]) -> None:
     project = env["COMPOSE_PROJECT_NAME"]
+    if not backup_schedule.available():
+        fail("這台主機沒有 crontab，請先安裝 cron")
     if args == ["off"]:
         removed = backup_schedule.remove(project)
         print("已停用定期備份" if removed else "本來就沒有定期備份")

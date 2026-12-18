@@ -135,6 +135,8 @@ def run(_name: str, args: list[str]) -> None:
     write_env(mode)
     if mode == "development":
         install_dev_dependencies()
+    elif not backup_schedule.available():
+        print("警告：這台主機沒有 crontab，沒辦法設定定期備份（安裝 cron 後 make backup schedule）")
     else:
         project = load_env()["COMPOSE_PROJECT_NAME"]
         if backup_schedule.ensure_default(project):

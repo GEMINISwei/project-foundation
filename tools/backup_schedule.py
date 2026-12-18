@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -66,7 +67,13 @@ def cron_line(project: str, schedule: Schedule) -> str:
     return f"{minutes} * * * * {command} >/dev/null 2>&1 {_marker(project)}"
 
 
+def available() -> bool:
+    return shutil.which("crontab") is not None
+
+
 def read_crontab() -> list[str]:
+    if not available():
+        return []
     result = subprocess.run(["crontab", "-l"], capture_output=True, text=True, check=False)
     # 還沒有 crontab 時 crontab -l 以非 0 結束, 當成空的。
     return result.stdout.splitlines() if result.returncode == 0 else []
