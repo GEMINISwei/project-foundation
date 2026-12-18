@@ -17,9 +17,11 @@ import subprocess
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from tools import backup_schedule
+from tools.backup_schedule import Schedule
 from tools.commands.logs import journal_problem
 from tools.compose import SERVICES, compose, container, container_running, log_driver
 from tools.env import ENV_EXAMPLE, app_version, fail, load_env, parse_env_file
@@ -36,7 +38,9 @@ CERT_WARNING_DAYS = 14
 
 SECTIONS = ("架構環境", "容器服務", "Nginx 相關")
 # 名稱一律用英文: 中英混排的欄位在不同字型下對不齊。
-ENVIRONMENT_NAMES = ("System", "Docker", "Compose", "Log", "Nginx", "Database", ".env")
+ENVIRONMENT_NAMES = ("System", "Docker", "Compose", "Log", "Nginx", "Database", "Backup", ".env")
+#: 每天至少一次: 超過這麼久沒有成功, 代表排程沒在跑或一直失敗。
+BACKUP_STALE = timedelta(hours=26)
 HOST_NGINX_NAMES = ("Host", "Cert", "Config", "Header", "Upload")
 
 Result = tuple[str, str, str]
@@ -210,6 +214,30 @@ def check_runtime(env: dict[str, str]) -> None:
         "Database",
         revision.stdout.strip() or "讀不到版本",
     )
+
+
+def backup_line(
+    schedule: Schedule | None, last: tuple[bool, datetime] | None, now: datetime
+) -> tuple[str, str]:
+    if schedule is None:
+        return "警告", "沒有定期備份 (make backup schedule 0200 10)"
+    if last is None:
+        return "正常", f"{schedule.summary}；還沒執行過"
+    succeeded, when = last
+    stamp = f"{when.astimezone():%Y-%m-%d %H:%M}"
+    if not succeeded:
+        return "警告", f"{schedule.summary}；最近一次失敗 {stamp} (見 backups/schedule.log)"
+    if now - when > BACKUP_STALE:
+        return "警告", f"{schedule.summary}；超過一天沒有成功，最近一次 {stamp}"
+    return "正常", f"{schedule.summary}；最近一次成功 {stamp}"
+
+
+def check_backup(env: dict[str, str]) -> None:
+    schedule = backup_schedule.current(env.get("COMPOSE_PROJECT_NAME", ""))
+    status, detail = backup_line(
+        schedule, backup_schedule.last_result(), datetime.now(timezone.utc)
+    )
+    record(status, "Backup", detail)
 
 
 # ── Nginx 相關 (主機的 reverse proxy) ────────────────────────────────────────
@@ -419,6 +447,9 @@ def run(_name: str, args: list[str]) -> None:
     check_journal(env)
     check_host_nginx(env)
     check_env(env)
+    # 定期備份只在正式環境設定; 開發機沒有排程是正常的。
+    if env.get("MODE") == "production":
+        check_backup(env)
     if any(container_running(env, service) for service in SERVICES):
         if check_services(env):
             check_runtime(env)

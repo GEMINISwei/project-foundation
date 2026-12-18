@@ -52,7 +52,7 @@ make logs api        # 看某個服務的 log
 | `make doctor` | 檢查這台機器與執行中的服務 |
 | `make db psql\|superuser\|revoke-sessions\|migration\|reset` | 資料庫與帳號 |
 | `make jobs list\|retry\|run` | 背景任務 |
-| `make backup`、`make backup restore db\|uploads` | 備份與還原 |
+| `make backup`、`make backup schedule`、`make backup restore db\|uploads` | 備份、定期備份與還原 |
 | `make check <項目>` | 檢查與測試的單項（依影響範圍在本機跑；合併只認 CI） |
 | `make e2e up\|test\|grep\|down\|check` | 瀏覽器測試 |
 | `make gen-types` | 重新產生契約與前端型別 |

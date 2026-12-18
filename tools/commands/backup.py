@@ -1,7 +1,11 @@
 """make backup: 備份與還原。
 
     make backup                         備份資料庫、上傳的檔案與當下的 log (存在 backups/)
-    make backup prune <組數>            只保留最近幾組備份
+    make backup prune <組數>            只保留最近幾組備份 (部署前的備份另外算)
+    make backup prune deploy <組數>     只保留最近幾組部署前的備份
+    make backup schedule                顯示定期備份的排程與最近一次的結果
+    make backup schedule <時間> <組數>  每天定期備份, 例: 0200 10、0200,1400 7 (照 TIMEZONE)
+    make backup schedule off            停用定期備份
     make backup restore all [檔案]      一次還原同一組的資料庫與上傳的檔案 (檔案給 .dump 那一份)
     make backup restore db [檔案]       還原資料庫 (只接受目前版本的備份)
     make backup restore uploads [檔案]  還原上傳的檔案 (任何版本的備份都可以)
@@ -30,7 +34,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
-from tools import backups
+from tools import backup_schedule, backups
 from tools.compose import (
     WRITERS,
     container,
@@ -132,12 +136,14 @@ def backup_lock(env: dict[str, str]) -> Iterator[None]:
         session.wait()
 
 
-def backup_all(env: dict[str, str]) -> None:
+def backup_all(env: dict[str, str], *, deploy: bool = False) -> None:
+    """`deploy` 是部署前的備份: 檔名多一段 `_deploy`, 與其他備份分開清理。"""
     if not container_running(env, "postgres"):
         fail(f"{container(env, 'postgres')} 沒有在執行，請先 make start")
     backups.ensure_private_dir()
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    stem = backups.BACKUP_DIR / f"{env['COMPOSE_PROJECT_NAME']}_v{app_version()}_{stamp}"
+    suffix = "_deploy" if deploy else ""
+    stem = backups.BACKUP_DIR / f"{env['COMPOSE_PROJECT_NAME']}_v{app_version()}_{stamp}{suffix}"
     dump, uploads = (stem.with_name(f"{stem.name}.{kind}") for kind in ("dump", "tar"))
     # 先寫到 .partial, 兩份都成功才一起改名: 任何一份失敗都不會留下看起來完整的半組備份。
     partial = {final: final.with_name(final.name + ".partial") for final in (dump, uploads)}
@@ -418,6 +424,42 @@ def verify_roundtrip(env: dict[str, str]) -> None:
     print("備份還原驗證：通過")
 
 
+def prune(keep: int, *, deploy: bool) -> None:
+    doomed = backups.to_prune(keep, deploy=deploy)
+    for path in doomed:
+        os.remove(path)
+    print(f"{'部署前的備份' if deploy else ''}保留最近 {keep} 組，刪除 {len(doomed)} 個檔案")
+
+
+def schedule(env: dict[str, str], args: list[str]) -> None:
+    project = env["COMPOSE_PROJECT_NAME"]
+    if args == ["off"]:
+        removed = backup_schedule.remove(project)
+        print("已停用定期備份" if removed else "本來就沒有定期備份")
+    elif len(args) == 2:
+        plan = backup_schedule.parse(*args)
+        backup_schedule.install(project, plan)
+        print(f"定期備份：{plan.summary}（時間照 .env 的 TIMEZONE）")
+    elif not args:
+        current = backup_schedule.current(project)
+        print(f"定期備份：{current.summary if current else '沒有設定'}")
+        last = backup_schedule.last_result()
+        if last:
+            print(f"最近一次：{'成功' if last[0] else '失敗'} {last[1]:%Y-%m-%d %H:%M}")
+    else:
+        fail(USAGE)
+
+
+def scheduled(env: dict[str, str], args: list[str]) -> None:
+    """cron 每小時呼叫一次; 只有 .env 的 TIMEZONE 當地時間是設定的時刻才備份。"""
+    if len(args) != 2:
+        fail(USAGE)
+    plan = backup_schedule.parse(*args)
+    timezone = env.get("TIMEZONE") or "Asia/Taipei"
+    if backup_schedule.is_due(plan, datetime.now().astimezone(), timezone):
+        backup_schedule.run_backup(plan)
+
+
 def run(_name: str, args: list[str]) -> None:
     env = load_env()
     require_env(env, "COMPOSE_PROJECT_NAME")
@@ -425,10 +467,18 @@ def run(_name: str, args: list[str]) -> None:
     if not args:
         backup_all(env)
     elif len(args) == 2 and args[0] == "prune" and args[1].isdigit() and int(args[1]) > 0:
-        doomed = backups.to_prune(int(args[1]))
-        for path in doomed:
-            os.remove(path)
-        print(f"保留最近 {args[1]} 組，刪除 {len(doomed)} 個檔案")
+        prune(int(args[1]), deploy=False)
+    elif (
+        args[:2] == ["prune", "deploy"]
+        and len(args) == 3
+        and args[2].isdigit()
+        and int(args[2]) > 0
+    ):
+        prune(int(args[2]), deploy=True)
+    elif args[0] == "schedule":
+        schedule(env, args[1:])
+    elif args[0] == "scheduled":
+        scheduled(env, args[1:])
     elif len(args) in (2, 3) and args[0] == "restore" and args[1] in ("db", "uploads", "all"):
         restore(env, args[1], args[2] if len(args) == 3 else None)
     else:

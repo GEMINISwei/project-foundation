@@ -35,9 +35,21 @@ def test_times_and_keep_are_parsed_and_sorted():
     assert backup_schedule.parse("14:30,02:00", "7") == Schedule(("02:00", "14:30"), 7)
 
 
+def test_times_can_be_given_without_a_colon_because_make_cannot_pass_one():
+    assert backup_schedule.parse("1430,0200", "7") == Schedule(("02:00", "14:30"), 7)
+
+
 @pytest.mark.parametrize(
     ("times", "keep"),
-    [("2:00", "10"), ("24:00", "10"), ("02:60", "10"), ("abc", "10"), ("", "10"), ("02:00", "0")],
+    [
+        ("2:00", "10"),
+        ("24:00", "10"),
+        ("02:60", "10"),
+        ("abc", "10"),
+        ("", "10"),
+        ("0200,", "10"),
+        ("02:00", "0"),
+    ],
 )
 def test_invalid_times_or_keep_are_refused(times, keep):
     with pytest.raises(SystemExit):
@@ -160,7 +172,9 @@ def test_doctor_warns_when_there_is_no_schedule():
 
 
 def test_doctor_reports_the_schedule_and_the_last_success():
-    status, detail = doctor.backup_line(Schedule(("02:00",), 10), (True, NOW - timedelta(hours=1)), NOW)
+    status, detail = doctor.backup_line(
+        Schedule(("02:00",), 10), (True, NOW - timedelta(hours=1)), NOW
+    )
     assert status == "正常"
     assert "02:00" in detail
     assert "10" in detail

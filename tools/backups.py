@@ -5,6 +5,9 @@
     backups/<專案>_v<版號>_<日期>_<時間>.dump         資料庫 (pg_dump -Fc)
     backups/<專案>_v<版號>_<日期>_<時間>.tar          上傳的檔案
     backups/<專案>_v<版號>_<日期>_<時間>.logs.tar.gz  當下各容器的 log (只給人看)
+
+部署前的備份在時間後面多一段 `_deploy`, 與定期、手動的備份分開清理: 部署的頻率低得多,
+混在一起算的話, 每天的備份會把它們擠掉。
 """
 
 from __future__ import annotations
@@ -18,7 +21,8 @@ from tools.env import REPO_ROOT
 BACKUP_DIR = REPO_ROOT / "backups"
 KINDS = ("dump", "tar", "logs.tar.gz")
 _PATTERN = re.compile(
-    r"^(?P<stem>.+_v(?P<version>\d+\.\d+\.\d+)_(?P<day>\d{8})_(?P<time>\d{6}))\.(?P<kind>dump|tar|logs\.tar\.gz)$"
+    r"^(?P<stem>.+_v(?P<version>\d+\.\d+\.\d+)_(?P<day>\d{8})_(?P<time>\d{6})(?P<deploy>_deploy)?)"
+    r"\.(?P<kind>dump|tar|logs\.tar\.gz)$"
 )
 
 
@@ -35,11 +39,13 @@ class Backup:
     version: str
     stamp: str  # 日期加時間, 可以直接排序
     kind: str
+    deploy: bool = False
 
     @property
     def label(self) -> str:
         s = self.stamp
-        return f"v{self.version} {s[:4]}-{s[4:6]}-{s[6:8]} {s[8:10]}:{s[10:12]}:{s[12:14]}"
+        when = f"v{self.version} {s[:4]}-{s[4:6]}-{s[6:8]} {s[8:10]}:{s[10:12]}:{s[12:14]}"
+        return f"{when}（部署前）" if self.deploy else when
 
 
 def parse(path: Path) -> Backup | None:
@@ -52,6 +58,7 @@ def parse(path: Path) -> Backup | None:
         version=match["version"],
         stamp=match["day"] + match["time"],
         kind=match["kind"],
+        deploy=match["deploy"] is not None,
     )
 
 
@@ -65,9 +72,16 @@ def list_backups(kind: str, version: str | None = None) -> list[Backup]:
     )
 
 
-def to_prune(keep: int) -> list[Path]:
-    """保留最近 `keep` 組之後要刪除的檔案。以組為單位、依檔名的時間、不分版號。"""
-    found = [backup for path in BACKUP_DIR.glob("*") if (backup := parse(path))]
+def to_prune(keep: int, *, deploy: bool = False) -> list[Path]:
+    """保留最近 `keep` 組之後要刪除的檔案。以組為單位、依檔名的時間、不分版號。
+
+    部署前的備份與其他備份各算各的: `deploy` 選要清哪一邊。
+    """
+    found = [
+        backup
+        for path in BACKUP_DIR.glob("*")
+        if (backup := parse(path)) and backup.deploy == deploy
+    ]
     stems = sorted({(b.stamp, b.stem) for b in found}, reverse=True)
     dropped = {stem for _, stem in stems[keep:]}
     return sorted(b.path for b in found if b.stem in dropped)

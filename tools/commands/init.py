@@ -11,7 +11,8 @@ import shutil
 import subprocess
 import sys
 
-from tools.env import ENV_EXAMPLE, ENV_FILE, REPO_ROOT, fail, parse_env_file
+from tools import backup_schedule
+from tools.env import ENV_EXAMPLE, ENV_FILE, REPO_ROOT, fail, load_env, parse_env_file
 
 USAGE = "用法：make init dev|prod"
 MODES = {"dev": "development", "prod": "production"}
@@ -134,4 +135,9 @@ def run(_name: str, args: list[str]) -> None:
     write_env(mode)
     if mode == "development":
         install_dev_dependencies()
+    else:
+        project = load_env()["COMPOSE_PROJECT_NAME"]
+        if backup_schedule.ensure_default(project):
+            summary = backup_schedule.DEFAULT.summary
+            print(f"已設定定期備份：{summary}（make backup schedule 可以修改）")
     print("完成。接下來：make start")
