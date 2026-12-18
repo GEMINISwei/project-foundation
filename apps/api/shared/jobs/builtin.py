@@ -44,7 +44,11 @@ async def cleanup_rate_limits(_payload: dict[str, Any]) -> None:
 
 
 async def cleanup_uploads(_payload: dict[str, Any]) -> None:
-    records, files = await sweep(utc_now())
+    result = await sweep(utc_now())
+    if result is None:
+        log.info("uploads_cleanup_skipped", reason="backup_running")
+        return
+    records, files = result
     log.info("uploads_cleaned", removed_records=records, removed_files=files)
 
 

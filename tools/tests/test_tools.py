@@ -798,8 +798,12 @@ def test_a_failed_backup_releases_the_lock_and_leaves_no_half_set(backup_steps, 
 
 
 def test_the_backup_lock_is_the_one_the_upload_cleanup_checks():
+    import re
+
     source = (REPO_ROOT / "apps/api/shared/uploads.py").read_text(encoding="utf-8")
-    assert f"BACKUP_LOCK = {backup.BACKUP_LOCK:#x}" in source
+    found = re.search(r"^BACKUP_LOCK = (0x[0-9A-Fa-f]+)$", source, re.MULTILINE)
+    assert found is not None
+    assert int(found.group(1), 16) == backup.BACKUP_LOCK
 
 
 @pytest.fixture

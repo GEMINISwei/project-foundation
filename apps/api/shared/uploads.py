@@ -10,6 +10,8 @@
 - 檔名由這裡產生, 存好之後不再修改: 內容變了就存一個新的。
 - 刪除: 模組只刪自己指向它的紀錄 (或清空欄位)。每天的清理記下檔案從什麼時候開始沒人參照,
   連續 `UNREFERENCED_RETENTION` 才刪紀錄, 檔案留到之後的清理才刪。
+- 備份 (tools/commands/backup.py) 持有 `BACKUP_LOCK` 的期間, 清理整輪跳過:
+  匯出資料庫到打包完檔案之間不會有檔案被刪。
 """
 
 import asyncio
@@ -30,6 +32,7 @@ from sqlalchemy import (
     column,
     delete,
     exists,
+    func,
     select,
     table,
     text,
@@ -48,6 +51,8 @@ UNREFERENCED_RETENTION = timedelta(days=7)
 #: 沒有紀錄的檔案多舊才清: 要遠長於「存好檔案到交易提交」的時間。
 ORPHAN_GRACE = timedelta(days=1)
 TEMP_PREFIX = ".tmp-"
+#: PostgreSQL 的 advisory lock; tools/commands/backup.py 用同一個值。
+BACKUP_LOCK = 0x75706C6F616473
 
 _MODULE = re.compile(r"[a-z][a-z0-9_]*")
 _SUFFIX = re.compile(r"(\.[a-z0-9]{1,10})?")
@@ -151,8 +156,13 @@ def _remove_orphans(root: Path, recorded: set[str], before: float) -> int:
     return removed
 
 
-async def sweep(now: datetime) -> tuple[int, int]:
-    """清掉沒人參照的紀錄與沒有紀錄的檔案, 回傳 (刪掉的紀錄數, 刪掉的檔案數)。"""
+async def sweep(now: datetime) -> tuple[int, int] | None:
+    """清掉沒人參照的紀錄與沒有紀錄的檔案, 回傳 (刪掉的紀錄數, 刪掉的檔案數)。
+
+    正在備份時不做任何事, 回傳 None。拿到的鎖到交易結束才放: 備份會等這一輪做完才開始。
+    """
+    if not await db().scalar(select(func.pg_try_advisory_xact_lock(BACKUP_LOCK))):
+        return None
     # 先清磁碟: 這一輪刪掉的紀錄, 檔案留到下一輪 (刪紀錄的交易失敗時檔案還在)。
     recorded = set(await db().scalars(select(UploadedFile.path)))
     files = await asyncio.to_thread(
