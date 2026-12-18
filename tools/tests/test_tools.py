@@ -743,37 +743,67 @@ def test_an_entry_that_does_not_respond_is_closed_again_in_production(start_call
     assert calls[-1] == ("compose", "stop", "nginx")
 
 
-def test_backup_stops_everything_that_can_write_before_dumping(tmp_path, monkeypatch):
-    # 只停入口與 worker 的話, 已經進到 api 的請求還會寫入: 資料庫與上傳的檔案會備到不同的時間點。
+@pytest.fixture
+def backup_steps(tmp_path, monkeypatch):
+    """記下備份依序做了什麼; 停服務會直接失敗。"""
     from contextlib import contextmanager
 
     steps = []
 
     @contextmanager
-    def paused(_env, services_, *, resume_on_failure):
-        steps.append(("paused", tuple(services_), resume_on_failure))
-        yield
-        steps.append(("resumed",))
+    def backup_lock(_env):
+        steps.append("locked")
+        try:
+            yield
+        finally:
+            steps.append("unlocked")
 
-    def dump_to(path, _command):
-        steps.append(("dump",))
+    def paused(*_args, **_kwargs):
+        raise AssertionError("備份不應該停服務")
+
+    def dump_to(path, command):
+        steps.append("tar" if command == ["tar"] else "pg_dump")
         path.write_bytes(b"data")
 
     monkeypatch.setattr(backups, "BACKUP_DIR", tmp_path)
-    monkeypatch.setattr(backup, "paused", paused)
+    monkeypatch.setattr(backup, "backup_lock", backup_lock)
+    monkeypatch.setattr(backup, "paused", paused, raising=False)
     monkeypatch.setattr(backup, "container_running", lambda *_args: True)
     monkeypatch.setattr(backup, "uploads_command", lambda *_args, **_kwargs: ["tar"])
     monkeypatch.setattr(backup, "dump_to", dump_to)
     monkeypatch.setattr(backup, "save_logs", lambda *_args: None)
+    return steps
 
+
+def test_backup_keeps_services_running_and_holds_the_lock_while_dumping(backup_steps):
+    # 上傳的檔案一定先於紀錄存在, 清理在持有鎖的期間整輪跳過: 先匯出資料庫再打包檔案,
+    # 資料庫裡的每一筆紀錄在檔案那一份都找得到, 不必停服務。
     backup.backup_all(DEVELOPMENT)
 
-    assert steps == [
-        ("paused", ("nginx", "web", "api", "worker"), True),
-        ("dump",),
-        ("dump",),
-        ("resumed",),
-    ]
+    assert backup_steps == ["locked", "pg_dump", "tar", "unlocked"]
+
+
+def test_a_failed_backup_releases_the_lock_and_leaves_no_half_set(backup_steps, monkeypatch):
+    def failing_dump(_path, _command):
+        backup_steps.append("pg_dump")
+        raise subprocess.CalledProcessError(1, "pg_dump")
+
+    monkeypatch.setattr(backup, "dump_to", failing_dump)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        backup.backup_all(DEVELOPMENT)
+
+    assert backup_steps == ["locked", "pg_dump", "unlocked"]
+    assert list(backups.BACKUP_DIR.iterdir()) == []
+
+
+def test_the_backup_lock_is_the_one_the_upload_cleanup_checks():
+    import re
+
+    source = (REPO_ROOT / "apps/api/shared/uploads.py").read_text(encoding="utf-8")
+    found = re.search(r"^BACKUP_LOCK = (0x[0-9A-Fa-f]+)$", source, re.MULTILINE)
+    assert found is not None
+    assert int(found.group(1), 16) == backup.BACKUP_LOCK
 
 
 @pytest.fixture

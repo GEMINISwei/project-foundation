@@ -6,8 +6,10 @@
     make backup restore db [檔案]       還原資料庫 (只接受目前版本的備份)
     make backup restore uploads [檔案]  還原上傳的檔案 (任何版本的備份都可以)
 
-備份期間會停掉所有會寫資料的服務 (對外入口、web、api 與 worker, 等進行中的請求與任務做完),
-資料庫與上傳的檔案才是同一個時間點; 完成或失敗都會開回來。資料庫與上傳的檔案都成功才留下這一組備份。
+備份不停服務: 先匯出資料庫, 再打包上傳的檔案。上傳的檔案一定先於紀錄存在, 而上傳檔案的清理
+在備份持有鎖的期間整輪跳過 (apps/api/shared/uploads.py), 所以資料庫那一份裡的每一筆紀錄,
+檔案那一份都找得到。
+資料庫與上傳的檔案都成功才留下這一組備份。
 
 還原之前一定先完整備份一次: 選錯檔案還退得回來。目前的資料壞到匯不出來時, 改成把資料目錄
 原封不動複製一份 (backups/*.pgdata.tar) 再還原。還原失敗時服務維持停止, 不會自動接回流量。
@@ -23,6 +25,8 @@ import os
 import subprocess
 import tarfile
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -41,6 +45,8 @@ from tools.env import app_version, confirm, fail, load_env, require_env, require
 
 USAGE = (__doc__ or "").split("\n\n")[1]
 UPLOADS_DIR = "/app/uploads"
+#: 與 apps/api/shared/uploads.py 的 BACKUP_LOCK 相同。
+BACKUP_LOCK = 0x75706C6F616473
 LOGGED_SERVICES = ("nginx", "web", "api", "worker", "postgres")
 
 
@@ -88,6 +94,44 @@ def save_logs(env: dict[str, str], path: Path) -> None:
     print(f"已備份：{path.relative_to(backups.BACKUP_DIR.parent)}")
 
 
+@contextmanager
+def backup_lock(env: dict[str, str]) -> Iterator[None]:
+    """持有期間上傳檔案的清理整輪跳過; 清理正在跑時, 等它做完才拿得到。
+
+    鎖跟著這條連線: 備份中斷、行程結束時連線斷掉, 鎖就釋放, 不會卡住之後的清理。
+    """
+    script = 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -Atq -v lock="$1"'
+    session = subprocess.Popen(
+        [
+            "docker",
+            "exec",
+            "-i",
+            container(env, "postgres"),
+            "sh",
+            "-c",
+            script,
+            "sh",
+            str(BACKUP_LOCK),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    stdin, stdout = session.stdin, session.stdout
+    if stdin is None or stdout is None:
+        raise RuntimeError("psql 的輸入輸出沒有開成功")
+    try:
+        stdin.write("SELECT 'locked' FROM pg_advisory_lock(:lock);\n")
+        stdin.flush()
+        if stdout.readline().strip() != "locked":
+            # 與 pg_dump 失敗同一種錯誤: 還原時資料庫匯不出來, 照樣改走原始資料的複製。
+            raise subprocess.CalledProcessError(1, "pg_advisory_lock")
+        yield
+    finally:
+        stdin.close()
+        session.wait()
+
+
 def backup_all(env: dict[str, str]) -> None:
     if not container_running(env, "postgres"):
         fail(f"{container(env, 'postgres')} 沒有在執行，請先 make start")
@@ -99,9 +143,8 @@ def backup_all(env: dict[str, str]) -> None:
     partial = {final: final.with_name(final.name + ".partial") for final in (dump, uploads)}
     pg_dump = 'exec pg_dump -Fc --no-owner --no-acl -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 
-    # 只關入口不夠: 已經進到 web、api 的請求還在跑, 會在匯出途中寫入, 資料庫與上傳的檔案就
-    # 不是同一個時間點。全部停下 (docker stop 會等它們收尾) 才開始。
-    with paused(env, WRITERS, resume_on_failure=True):
+    # 順序不能換: 先匯出資料庫, 之後才新增的紀錄不在這一份裡, 打包時多出來的檔案沒有紀錄指向它。
+    with backup_lock(env):
         try:
             dump_to(
                 partial[dump], ["docker", "exec", container(env, "postgres"), "sh", "-c", pg_dump]
@@ -329,6 +372,17 @@ def _marker_file_exists(env: dict[str, str]) -> bool:
     return subprocess.run(command, check=False).returncode == 0
 
 
+def _started_at(env: dict[str, str]) -> dict[str, str]:
+    names = [name for service in WRITERS for name in containers(env, service)]
+    command = ["docker", "inspect", "--format", "{{.Name}} {{.State.StartedAt}}", *names]
+    return dict(
+        line.split(" ", 1)
+        for line in subprocess.run(command, check=True, text=True, capture_output=True)
+        .stdout.strip()
+        .splitlines()
+    )
+
+
 def verify_roundtrip(env: dict[str, str]) -> None:
     """實際備份、改資料、再還原, 確認資料回到備份當時的樣子 (make e2e check 呼叫)。
 
@@ -339,7 +393,10 @@ def verify_roundtrip(env: dict[str, str]) -> None:
     with tempfile.TemporaryDirectory() as directory:
         backups.BACKUP_DIR = Path(directory)
         try:
+            started = _started_at(env)
             backup_all(env)
+            if _started_at(env) != started:
+                fail("備份還原驗證：備份期間服務被重啟了，備份應該不停服務")
             dump = backups.list_backups("dump")[0].path
 
             _psql(env, MARKER_INSERT)

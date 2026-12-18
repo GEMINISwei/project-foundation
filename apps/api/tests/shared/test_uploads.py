@@ -253,5 +253,24 @@ async def test_a_sweep_without_an_uploads_directory_does_nothing(db_ready, tmp_p
         assert (await session.scalars(select(UploadedFile))).all() == []
 
 
+async def test_nothing_is_removed_while_a_backup_holds_the_lock(root, refs):
+    # 備份先匯出資料庫再打包檔案: 這段期間刪掉的檔案, 會變成備份裡有紀錄卻沒有檔案。
+    stored = await save()
+    await sweep()
+    (root / "products" / "orphan").write_bytes(b"x")
+    age(root / "products" / "orphan", days=2)
+
+    async with engine().connect() as backup:
+        await backup.execute(text("SELECT pg_advisory_lock(:key)"), {"key": uploads.BACKUP_LOCK})
+        await sweep(days_later=8)
+        assert await row(stored.id) is not None
+        assert len(files_under(root)) == 2
+        await backup.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": uploads.BACKUP_LOCK})
+
+    await sweep(days_later=8)
+    assert await row(stored.id) is None
+    assert len(files_under(root)) == 1
+
+
 def test_the_sweep_runs_every_day():
     assert any(item.job.name == "platform.cleanup_uploads" for item in BUILTIN_SCHEDULES)
