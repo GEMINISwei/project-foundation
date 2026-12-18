@@ -70,6 +70,11 @@ async def sweep(days_later: float = 0) -> None:
         await uploads.sweep(utc_now() + timedelta(days=days_later))
 
 
+async def locate(file_id: uuid.UUID) -> Path | None:
+    async with unit_of_work(BUS):
+        return await uploads.locate(file_id)
+
+
 async def row(file_id: uuid.UUID) -> UploadedFile | None:
     async with independent_session() as session:
         return await session.get(UploadedFile, file_id)
@@ -87,7 +92,7 @@ def age(path: Path, days: float) -> None:
 async def test_a_saved_file_is_complete_on_disk_and_recorded(root, refs):
     stored = await save(b"\x89PNG data", suffix=".png")
 
-    path = await uploads.locate(stored.id)
+    path = await locate(stored.id)
     assert path is not None
     assert path.read_bytes() == b"\x89PNG data"
     assert path.parent == root / "products"
@@ -100,11 +105,9 @@ async def test_a_saved_file_is_complete_on_disk_and_recorded(root, refs):
 
 async def test_a_file_object_can_be_saved_as_well_as_bytes(root, refs):
     async with unit_of_work(BUS):
-        stored = await uploads.save(
-            "products", io.BytesIO(b"streamed"), content_type="text/plain"
-        )
+        stored = await uploads.save("products", io.BytesIO(b"streamed"), content_type="text/plain")
 
-    path = await uploads.locate(stored.id)
+    path = await locate(stored.id)
     assert path is not None
     assert path.read_bytes() == b"streamed"
 
@@ -113,7 +116,7 @@ async def test_every_save_gets_its_own_file(root, refs):
     first, second = await save(b"same"), await save(b"same")
 
     assert first.id != second.id
-    assert await uploads.locate(first.id) != await uploads.locate(second.id)
+    assert await locate(first.id) != await locate(second.id)
 
 
 async def test_a_rolled_back_save_leaves_a_file_but_no_record(root, refs):
@@ -143,7 +146,7 @@ async def test_a_suffix_that_is_not_a_short_extension_is_refused(root, suffix):
 
 
 async def test_a_missing_file_id_locates_nothing(root):
-    assert await uploads.locate(uuid.uuid4()) is None
+    assert await locate(uuid.uuid4()) is None
 
 
 async def test_a_referenced_file_is_never_removed(root, refs):

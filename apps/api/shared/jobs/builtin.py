@@ -11,6 +11,7 @@ from shared.jobs import JobSpec, Schedule
 from shared.jobs.model import Job, JobStatus
 from shared.logging import get_logger
 from shared.rate_limit import RateLimitCount
+from shared.uploads import sweep
 
 log = get_logger(__name__)
 
@@ -42,11 +43,18 @@ async def cleanup_rate_limits(_payload: dict[str, Any]) -> None:
     log.info("rate_limits_cleaned", removed=result.rowcount or 0)  # type: ignore[attr-defined]
 
 
+async def cleanup_uploads(_payload: dict[str, Any]) -> None:
+    records, files = await sweep(utc_now())
+    log.info("uploads_cleaned", removed_records=records, removed_files=files)
+
+
 CLEANUP_JOBS = JobSpec("platform.cleanup_jobs", cleanup_jobs)
 CLEANUP_RATE_LIMITS = JobSpec("platform.cleanup_rate_limits", cleanup_rate_limits)
+CLEANUP_UPLOADS = JobSpec("platform.cleanup_uploads", cleanup_uploads)
 
-BUILTIN_JOBS = (CLEANUP_JOBS, CLEANUP_RATE_LIMITS)
+BUILTIN_JOBS = (CLEANUP_JOBS, CLEANUP_RATE_LIMITS, CLEANUP_UPLOADS)
 BUILTIN_SCHEDULES = (
     Schedule(CLEANUP_JOBS, cron="30 3 * * *"),
     Schedule(CLEANUP_RATE_LIMITS, cron="15 * * * *"),
+    Schedule(CLEANUP_UPLOADS, cron="45 3 * * *"),
 )
