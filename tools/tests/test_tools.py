@@ -59,6 +59,39 @@ def test_backup_names_carry_version_and_time(backup_dir):
     assert backups.parse(backup_dir / "my-app_v1.2_20261111_093000.dump") is None
 
 
+def test_deploy_backups_are_named_and_pruned_apart_from_the_others(backup_dir):
+    for stamp in ("20261101_000000", "20261102_000000"):
+        touch(backup_dir, f"app_v1.0.0_{stamp}.dump", f"app_v1.0.0_{stamp}_deploy.dump")
+
+    deploy = backups.parse(backup_dir / "app_v1.0.0_20261102_000000_deploy.dump")
+    assert deploy is not None
+    assert deploy.deploy
+    assert "部署前" in deploy.label
+    assert [path.name for path in backups.to_prune(1)] == ["app_v1.0.0_20261101_000000.dump"]
+    assert [path.name for path in backups.to_prune(1, deploy=True)] == [
+        "app_v1.0.0_20261101_000000_deploy.dump"
+    ]
+
+
+def test_a_deploy_backup_carries_the_deploy_suffix(backup_steps):
+    backup.backup_all(DEVELOPMENT, deploy=True)
+
+    names = sorted(path.name for path in backups.BACKUP_DIR.iterdir())
+    assert len(names) == 2
+    assert all(name.rsplit(".", 1)[0].endswith("_deploy") for name in names)
+
+
+def test_prune_without_a_kind_leaves_deploy_backups_alone(backup_dir, monkeypatch):
+    monkeypatch.setattr(backup, "load_env", lambda: DEVELOPMENT)
+    touch(backup_dir, "app_v1.0.0_20261101_000000.dump", "app_v1.0.0_20261101_000000_deploy.dump")
+
+    backup.run("backup", ["prune", "1"])
+    assert len(list(backup_dir.iterdir())) == 2
+
+    backup.run("backup", ["prune", "deploy", "1"])
+    assert len(list(backup_dir.iterdir())) == 2
+
+
 def test_listing_is_newest_first_and_can_be_limited_to_one_version(backup_dir):
     touch(
         backup_dir,
@@ -625,7 +658,9 @@ def test_pipeline_usage_says_it_is_for_the_deploy_workflow(capsys):
 def test_pipeline_backup_skips_a_host_without_data(monkeypatch, capsys):
     done = []
     monkeypatch.setattr(pipeline, "load_env", lambda: DEVELOPMENT)
-    monkeypatch.setattr(pipeline.backup, "backup_all", done.append)
+    monkeypatch.setattr(
+        pipeline.backup, "backup_all", lambda env, **kwargs: done.append((env, kwargs))
+    )
 
     # 第一次部署: 連資料 volume 都沒有, 沒有東西可以備份。
     monkeypatch.setattr(pipeline.backup, "is_fresh_host", lambda _env: True)
@@ -635,7 +670,8 @@ def test_pipeline_backup_skips_a_host_without_data(monkeypatch, capsys):
 
     monkeypatch.setattr(pipeline.backup, "is_fresh_host", lambda _env: False)
     pipeline.run("pipeline", ["backup"])
-    assert done == [DEVELOPMENT]
+    # 部署前的備份另外命名、另外清理, 不會擠掉定期備份。
+    assert done == [(DEVELOPMENT, {"deploy": True})]
 
 
 def test_old_automation_spellings_are_gone(monkeypatch):
