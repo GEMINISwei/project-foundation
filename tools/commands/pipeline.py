@@ -75,7 +75,7 @@ def run(_name: str, args: list[str]) -> None:
         if backup.is_fresh_host(env):
             print("還沒有任何資料（第一次部署），略過備份")
         else:
-            backup.backup_all(env)
+            backup.backup_all(env, deploy=True)
     elif args == ["revision"]:
         env = load_env()
         require_env(env, "COMPOSE_PROJECT_NAME")

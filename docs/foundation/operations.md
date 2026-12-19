@@ -207,7 +207,7 @@ Variable 沒設定或列出的組找不到 environment，這次就一套都不�
 - [ ] environment 的 **Deployment branches and tags** 選 Selected，加兩條：Tag `v*`、Branch `main`。
   這兩條是真正的安全邊界：其他 ref 拿不到這套系統的 secrets
 - [ ] Settings → Variables 加 `PUBLISH_TARGETS`（例如 `production`）；要先行測試再加 `PRE_RELEASE_TARGETS`；
-  要改保留的備份組數加 `BACKUP_KEEP`（預設 10）
+  要改部署前備份的保留組數加 `BACKUP_KEEP`（預設 10；定期備份的組數用 `make backup schedule` 設定）
 - [ ] 第一次推上去之後到 GHCR 確認兩個 package 的 Visibility（私有 repo 設 Private），
   並在 Manage Actions access 把這個 repo 設成 Admin（清理舊版本需要）
 - [ ] 不設 Required reviewers：發布前已經在對話裡確認過（理由見 [`decisions.md`](decisions.md)）
@@ -263,13 +263,23 @@ make db revoke-sessions   # 讓所有人立刻登出 (懷疑登入憑證外流�
 
 ```bash
 make backup                          # 資料庫、上傳的檔案與當下的 log, 存在 backups/
-make backup prune 10                 # 只保留最近 10 組
+make backup prune 10                 # 只保留最近 10 組 (部署前的備份另外算)
+make backup prune deploy 10          # 只保留最近 10 組部署前的備份
+make backup schedule                 # 定期備份的排程與最近一次的結果
+make backup schedule 0200 10         # 每天 02:00 備份、保留 10 組; 多個時間用逗號 (0200,1400)
+make backup schedule off             # 停用定期備份
 make backup restore all [檔案]       # 一次還原同一組的資料庫與上傳的檔案 (檔案給 .dump 那一份)
 make backup restore db [檔案]        # 還原資料庫; 不給檔案就列出這個版本的備份讓你選
 make backup restore uploads [檔案]   # 還原上傳的檔案
 ```
 
 - 一次備份是一組共用檔名的檔案：`<專案>_v<版號>_<日期>_<時間>.dump`、`.tar`、`.logs.tar.gz`。
+  部署前的備份在時間後面多一段 `_deploy`，與定期、手動的備份分開清理：部署的頻率低得多，混在一起會被每天的備份擠掉。
+- **定期備份**：`make init prod` 沒有排程時裝上預設的（每天 02:00、保留 10 組），之後用 `make backup schedule`
+  修改或停用。排程是部署帳號 crontab 裡的一行，每個專案各自一行，crontab 的其他內容不動。
+  時間照 `.env` 的 `TIMEZONE`，不受主機時區影響。每次的輸出寫在 `backups/schedule.log`；
+  `make doctor` 在沒有排程、最近一次失敗或超過一天沒有成功時警告。
+  搭配主機商的整機備份（例如 Linode Backup）時，把它的時段排在定期備份之後，快照就會包含剛產生的備份。
 - **備份不停服務**：先匯出資料庫，再打包上傳的檔案。上傳的檔案一定先於紀錄存在，備份期間上傳檔案的清理
   整輪跳過（[說明](architecture.md#上傳的檔案)），所以資料庫那一份裡的每一筆紀錄，檔案那一份都找得到；
   打包時多出來、還沒有紀錄的檔案無害，還原後由清理刪掉。部署前的備份也一樣不停服務。

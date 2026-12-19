@@ -1,0 +1,211 @@
+import subprocess
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from tools import backup_schedule, backups
+from tools.backup_schedule import Schedule
+from tools.commands import backup, doctor, init
+
+PROJECT = "app"
+ENV = {"COMPOSE_PROJECT_NAME": PROJECT, "MODE": "production", "TIMEZONE": "Asia/Taipei"}
+OTHER_JOB = "5 4 * * * /usr/local/bin/renew-certs"
+
+
+@pytest.fixture
+def crontab(monkeypatch):
+    """記住寫進 crontab 的內容, 一開始只有使用者自己的一行。"""
+    lines = [OTHER_JOB]
+    monkeypatch.setattr(backup_schedule, "available", lambda: True)
+    monkeypatch.setattr(backup_schedule, "read_crontab", lambda: list(lines))
+
+    def write(new):
+        lines[:] = new
+
+    monkeypatch.setattr(backup_schedule, "write_crontab", write)
+    return lines
+
+
+@pytest.fixture
+def schedule_log(tmp_path, monkeypatch):
+    monkeypatch.setattr(backups, "BACKUP_DIR", tmp_path)
+    monkeypatch.setattr(backup_schedule, "LOG", tmp_path / "schedule.log")
+    return tmp_path / "schedule.log"
+
+
+def test_times_and_keep_are_parsed_and_sorted():
+    assert backup_schedule.parse("14:30,02:00", "7") == Schedule(("02:00", "14:30"), 7)
+
+
+def test_times_can_be_given_without_a_colon_because_make_cannot_pass_one():
+    assert backup_schedule.parse("1430,0200", "7") == Schedule(("02:00", "14:30"), 7)
+
+
+@pytest.mark.parametrize(
+    ("times", "keep"),
+    [
+        ("2:00", "10"),
+        ("24:00", "10"),
+        ("02:60", "10"),
+        ("abc", "10"),
+        ("", "10"),
+        ("0200,", "10"),
+        ("02:00", "0"),
+    ],
+)
+def test_invalid_times_or_keep_are_refused(times, keep):
+    with pytest.raises(SystemExit):
+        backup_schedule.parse(times, keep)
+
+
+def test_cron_fires_every_hour_at_the_configured_minutes():
+    # cron 照主機的時區, .env 的 TIMEZONE 不一定相同: 每小時觸發, 由指令判斷是不是設定的時刻。
+    line = backup_schedule.cron_line(PROJECT, Schedule(("02:00", "14:30"), 10))
+    assert line.startswith("0,30 * * * * ")
+    assert "backup scheduled 02:00,14:30 10" in line
+
+
+def test_installing_a_schedule_keeps_other_crontab_lines(crontab):
+    backup_schedule.install(PROJECT, Schedule(("02:00",), 10))
+    backup_schedule.install(PROJECT, Schedule(("03:15",), 5))
+
+    assert crontab[0] == OTHER_JOB
+    assert len(crontab) == 2
+    assert backup_schedule.current(PROJECT) == Schedule(("03:15",), 5)
+
+
+def test_each_project_on_the_host_has_its_own_schedule(crontab):
+    backup_schedule.install(PROJECT, Schedule(("02:00",), 10))
+    backup_schedule.install("other", Schedule(("04:00",), 3))
+
+    assert backup_schedule.current(PROJECT) == Schedule(("02:00",), 10)
+    assert backup_schedule.current("other") == Schedule(("04:00",), 3)
+
+
+def test_turning_the_schedule_off_removes_only_its_own_line(crontab):
+    backup_schedule.install(PROJECT, Schedule(("02:00",), 10))
+
+    assert backup_schedule.remove(PROJECT)
+    assert crontab == [OTHER_JOB]
+    assert not backup_schedule.remove(PROJECT)
+
+
+def test_the_default_schedule_is_installed_only_when_there_is_none(crontab):
+    assert backup_schedule.ensure_default(PROJECT)
+    assert backup_schedule.current(PROJECT) == backup_schedule.DEFAULT
+
+    backup_schedule.install(PROJECT, Schedule(("05:00",), 3))
+    assert not backup_schedule.ensure_default(PROJECT)
+    assert backup_schedule.current(PROJECT) == Schedule(("05:00",), 3)
+
+
+def test_init_prod_installs_the_default_schedule(crontab, monkeypatch):
+    monkeypatch.setattr(init, "require_docker", lambda: None)
+    monkeypatch.setattr(init, "write_env", lambda _mode: None)
+    monkeypatch.setattr(init, "load_env", lambda: ENV, raising=False)
+
+    init.run("init", ["prod"])
+
+    assert backup_schedule.current(PROJECT) == backup_schedule.DEFAULT
+
+
+def test_a_host_without_crontab_gets_a_warning_instead_of_a_crash(monkeypatch, capsys):
+    monkeypatch.setattr(backup_schedule.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(init, "require_docker", lambda: None)
+    monkeypatch.setattr(init, "write_env", lambda _mode: None)
+
+    init.run("init", ["prod"])
+
+    assert "沒有 crontab" in capsys.readouterr().out
+    assert backup_schedule.current(PROJECT) is None
+
+
+@pytest.mark.parametrize(
+    ("utc", "due"),
+    [
+        (datetime(2026, 12, 17, 18, 0, tzinfo=UTC), True),  # 台北 02:00
+        (datetime(2026, 12, 18, 2, 0, tzinfo=UTC), False),  # 台北 10:00
+        (datetime(2026, 12, 17, 18, 30, tzinfo=UTC), False),
+    ],
+)
+def test_a_run_is_due_only_at_a_configured_local_time(utc, due):
+    assert backup_schedule.is_due(Schedule(("02:00",), 10), utc, "Asia/Taipei") is due
+
+
+def test_a_due_run_backs_up_prunes_and_records_success(schedule_log, monkeypatch):
+    calls = []
+
+    def run(command, **_kwargs):
+        calls.append(command[-2:] if "prune" in command else command[-1:])
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(backup_schedule.subprocess, "run", run)
+
+    assert backup_schedule.run_backup(Schedule(("02:00",), 7))
+
+    assert calls == [["backup"], ["prune", "7"]]
+    succeeded, _when = backup_schedule.last_result()
+    assert succeeded
+
+
+def test_a_failed_backup_is_recorded_and_not_pruned(schedule_log, monkeypatch):
+    calls = []
+
+    def run(command, **_kwargs):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 1)
+
+    monkeypatch.setattr(backup_schedule.subprocess, "run", run)
+
+    assert not backup_schedule.run_backup(Schedule(("02:00",), 7))
+
+    assert len(calls) == 1
+    succeeded, _when = backup_schedule.last_result()
+    assert not succeeded
+
+
+def test_the_scheduled_command_does_nothing_outside_its_time(schedule_log, monkeypatch):
+    ran = []
+    monkeypatch.setattr(backup, "load_env", lambda: ENV)
+    monkeypatch.setattr(backup_schedule, "run_backup", ran.append)
+    monkeypatch.setattr(backup_schedule, "is_due", lambda *_args: False)
+
+    backup.run("backup", ["scheduled", "02:00", "10"])
+
+    assert ran == []
+    assert not schedule_log.exists()
+
+
+NOW = datetime(2026, 12, 18, 3, 0, tzinfo=UTC)
+
+
+def test_doctor_warns_when_there_is_no_schedule():
+    status, _detail = doctor.backup_line(None, None, NOW)
+    assert status == "警告"
+
+
+def test_doctor_reports_the_schedule_and_the_last_success():
+    status, detail = doctor.backup_line(
+        Schedule(("02:00",), 10), (True, NOW - timedelta(hours=1)), NOW
+    )
+    assert status == "正常"
+    assert "02:00" in detail
+    assert "10" in detail
+
+
+def test_doctor_warns_when_the_last_run_failed():
+    status, _detail = doctor.backup_line(
+        Schedule(("02:00",), 10), (False, NOW - timedelta(hours=1)), NOW
+    )
+    assert status == "警告"
+
+
+def test_doctor_warns_when_no_run_succeeded_for_over_a_day():
+    status, _detail = doctor.backup_line(
+        Schedule(("02:00",), 10), (True, NOW - timedelta(hours=27)), NOW
+    )
+    assert status == "警告"
+
+
+def test_a_schedule_that_has_not_run_yet_is_fine():
+    status, _detail = doctor.backup_line(Schedule(("02:00",), 10), None, NOW)
+    assert status == "正常"

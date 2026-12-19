@@ -20,7 +20,7 @@ COMMANDS: dict[str, tuple[str, str]] = {
     "doctor": ("doctor", "檢查這台機器與執行中的服務，列出所有問題"),
     "db": ("db", "資料庫與帳號：psql、superuser、revoke-sessions、migration、reset"),
     "jobs": ("jobs", "背景任務：list、retry、run"),
-    "backup": ("backup", "備份與還原：make backup｜prune｜restore db|uploads"),
+    "backup": ("backup", "備份與還原：make backup｜prune｜schedule｜restore db|uploads"),
     "check": (
         "check",
         "檢查與測試：lint、types、contract、migrations、api-test、integration、web-test、build",
