@@ -138,10 +138,9 @@ async def _integrity_handler(_request: Request, error: Exception) -> JSONRespons
 
 async def _database_error_handler(_request: Request, error: Exception) -> JSONResponse:
     """存不了的字元統一轉成 422, 模組不必在每個文字欄位與查詢參數各自擋。"""
-    assert isinstance(error, DBAPIError)  # noqa: S101
-    if not is_unstorable_text(error):
-        raise error
-    return error_response(VALIDATION)
+    if isinstance(error, DBAPIError) and is_unstorable_text(error):
+        return error_response(VALIDATION)
+    raise error
 
 
 async def _http_error_handler(_request: Request, error: Exception) -> JSONResponse:
