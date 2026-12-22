@@ -834,7 +834,7 @@ def test_a_failed_backup_releases_the_lock_and_leaves_no_half_set(backup_steps, 
 
 
 def test_backup_leaves_out_unfinished_upload_files(backup_steps, monkeypatch):
-    # 存檔先寫暫存檔再改名: 打包途中暫存檔會消失, tar 讀不到就整次失敗。
+    # 存檔先寫在暫存目錄再改名搬走: 打包途中檔案會消失, tar 讀不到就整次失敗。
     # 暫存檔沒有紀錄指向它, 本來就不必備份。
     commands = []
 
@@ -847,17 +847,17 @@ def test_backup_leaves_out_unfinished_upload_files(backup_steps, monkeypatch):
     backup.backup_all(DEVELOPMENT)
 
     assert commands == [
-        ("tar", "-C", "/app/uploads", f"--exclude={backup.UPLOAD_TEMP_PREFIX}*", "-cf", "-", ".")
+        ("tar", "-C", "/app/uploads", f"--exclude=./{backup.UPLOAD_TEMP_DIR}", "-cf", "-", ".")
     ]
 
 
-def test_the_temporary_prefix_is_the_one_uploads_writes():
+def test_the_temporary_directory_is_the_one_uploads_writes():
     import re
 
     source = (REPO_ROOT / "apps/api/shared/uploads.py").read_text(encoding="utf-8")
-    found = re.search(r'^TEMP_PREFIX = "([^"]+)"$', source, re.MULTILINE)
+    found = re.search(r'^TEMP_DIR = "([^"]+)"$', source, re.MULTILINE)
     assert found is not None
-    assert found.group(1) == backup.UPLOAD_TEMP_PREFIX
+    assert found.group(1) == backup.UPLOAD_TEMP_DIR
 
 
 def test_the_backup_lock_is_the_one_the_upload_cleanup_checks():

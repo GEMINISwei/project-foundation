@@ -50,7 +50,9 @@ ROOT = Path("/app/uploads")
 UNREFERENCED_RETENTION = timedelta(days=7)
 #: 沒有紀錄的檔案多舊才清: 要遠長於「存好檔案到交易提交」的時間。
 ORPHAN_GRACE = timedelta(days=1)
-TEMP_PREFIX = ".tmp-"
+#: 沒寫完的檔案放這裡, 寫完才改名搬進模組的目錄 (同一個 volume, 改名是一步完成)。
+#: 備份打包時整個略過它: 打包途中消失的檔案會讓 tar 失敗。tools/commands/backup.py 用同一個名稱。
+TEMP_DIR = ".tmp"
 #: PostgreSQL 的 advisory lock; tools/commands/backup.py 用同一個值。
 BACKUP_LOCK = 0x75706C6F616473
 
@@ -78,9 +80,11 @@ class StoredFile(BaseModel):
     content_type: str
 
 
-def _write(target: Path, content: bytes | IO[bytes]) -> int:
+def _write(root: Path, relative: str, content: bytes | IO[bytes]) -> int:
+    target = root / relative
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(TEMP_PREFIX + target.name)
+    (root / TEMP_DIR).mkdir(exist_ok=True)
+    temporary = root / TEMP_DIR / target.name
     try:
         with temporary.open("xb") as output:
             if isinstance(content, bytes):
@@ -105,7 +109,7 @@ async def save(
         raise ValueError(f"副檔名要是 . 加上 1 到 10 個小寫英數: {suffix!r}")
     file_id = uuid.uuid7()
     relative = f"{module}/{file_id.hex}{suffix}"
-    size = await asyncio.to_thread(_write, ROOT / relative, content)
+    size = await asyncio.to_thread(_write, ROOT, relative, content)
     record = UploadedFile(
         id=file_id, module=module, path=relative, size=size, content_type=content_type
     )
@@ -148,9 +152,13 @@ def _remove_orphans(root: Path, recorded: set[str], before: float) -> int:
         return 0
     removed = 0
     for path in root.rglob("*"):
-        if not path.is_file() or path.stat().st_mtime >= before:
+        relative = path.relative_to(root)
+        try:
+            if not path.is_file() or path.stat().st_mtime >= before:
+                continue
+        except FileNotFoundError:  # 暫存檔剛好寫完被搬走
             continue
-        if path.name.startswith(TEMP_PREFIX) or path.relative_to(root).as_posix() not in recorded:
+        if relative.parts[0] == TEMP_DIR or relative.as_posix() not in recorded:
             path.unlink(missing_ok=True)
             removed += 1
     return removed
