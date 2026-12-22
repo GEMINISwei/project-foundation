@@ -11,7 +11,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 
-from sqlalchemy import text
+from sqlalchemy import event, text
+from sqlalchemy.engine import ExceptionContext
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -26,6 +27,13 @@ _factory: async_sessionmaker[AsyncSession] | None = None
 _current: ContextVar[AsyncSession | None] = ContextVar("db_session", default=None)
 
 
+def _drop_row_values(error: ExceptionContext) -> None:
+    """拿掉驅動程式原始例外的 DETAIL: PostgreSQL 會在裡面列出整列的內容, traceback 會跟著印出來。"""
+    driver_error = error.original_exception.__cause__
+    if driver_error is not None and "detail" in vars(driver_error):
+        vars(driver_error)["detail"] = None
+
+
 def start_engine() -> AsyncEngine:
     """建立這個行程的引擎與連線池。每個行程在啟動時呼叫一次。"""
     global _engine, _factory
@@ -33,12 +41,15 @@ def start_engine() -> AsyncEngine:
         settings.postgres_url,
         # 資料庫重啟或連線被中途掐斷時, 死連線在取用時就換掉, 不會變成使用者眼前的 500。
         pool_pre_ping=True,
+        # 例外會寫進 log 與 jobs.last_error, 不能帶著使用者輸入或密碼雜湊。
+        hide_parameters=True,
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,
         connect_args={
             "server_settings": {"statement_timeout": str(settings.db_statement_timeout_ms)}
         },
     )
+    event.listen(_engine.sync_engine, "handle_error", _drop_row_values)
     # expire_on_commit=False: commit 之後還要把物件轉成回應, 不該為此再查一次資料庫。
     _factory = async_sessionmaker(_engine, expire_on_commit=False)
     return _engine

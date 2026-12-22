@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 
 from app.registry import ENABLED_MODULES
 from shared.db.session import db, independent_session
@@ -35,6 +35,12 @@ async def write_then_explode(_payload: dict[str, Any]) -> None:
     raise RuntimeError("boom")
 
 
+async def write_an_invalid_row(payload: dict[str, Any]) -> None:
+    await db().execute(
+        text("INSERT INTO job_schedules (name, last_fire_at) VALUES (:name, NULL)"), payload
+    )
+
+
 async def write_then_lose_the_job(_payload: dict[str, Any]) -> None:
     db().add(ScheduleState(name="written-by-job", last_fire_at=datetime.now(UTC)))
     await db().flush()
@@ -53,6 +59,7 @@ RECORD = JobSpec("test.record", record)
 TAKEN_OVER = JobSpec("test.taken_over", write_then_lose_the_job)
 JOB_ID = JobSpec("test.job_id", record_job_id_then_fail_once)
 EXPLODE = JobSpec("test.explode", explode, max_attempts=2)
+INVALID_ROW = JobSpec("test.invalid_row", write_an_invalid_row, max_attempts=1)
 WRITE = JobSpec("test.write", write_then_explode, max_attempts=1)
 
 
@@ -235,6 +242,15 @@ async def test_a_due_schedule_fires_once_even_with_several_workers(db_ready):
     # 錯過很多次也只補跑最近的一次。
     assert [job.payload for job in jobs] == [{"from": "schedule"}]
     assert jobs[0].origin == "schedule:* * * * *"
+
+
+async def test_a_database_error_is_recorded_without_the_values(db_ready):
+    job = await add(INVALID_ROW, {"name": "submitted-secret"})
+    await worker(INVALID_ROW).run_next()
+    failed = await reload(job)
+    assert failed.status == JobStatus.FAILED
+    assert "last_fire_at" in (failed.last_error or "")
+    assert "submitted-secret" not in (failed.last_error or "")
 
 
 async def test_the_heartbeat_file_is_only_written_while_the_database_is_reachable(

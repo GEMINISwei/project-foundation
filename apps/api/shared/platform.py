@@ -14,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa: TID251
@@ -23,7 +23,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from shared import audit, context
 from shared.auth.identity import Identity, require
 from shared.auth.permissions import BasePermission, PermissionCatalog
-from shared.db.integrity import foreign_key_error
+from shared.db.integrity import foreign_key_error, is_unstorable_text
 from shared.db.session import engine, session_scope, start_engine, stop_engine
 from shared.errors import (
     FIELD_INVALID,
@@ -134,6 +134,13 @@ async def _integrity_handler(_request: Request, error: Exception) -> JSONRespons
     if spec is None:
         raise error
     return error_response(spec)
+
+
+async def _database_error_handler(_request: Request, error: Exception) -> JSONResponse:
+    """存不了的字元統一轉成 422, 模組不必在每個文字欄位與查詢參數各自擋。"""
+    if isinstance(error, DBAPIError) and is_unstorable_text(error):
+        return error_response(VALIDATION)
+    raise error
 
 
 async def _http_error_handler(_request: Request, error: Exception) -> JSONResponse:
@@ -307,6 +314,7 @@ def create_platform_app(
     app.add_exception_handler(AppError, _app_error_handler)
     app.add_exception_handler(RequestValidationError, _validation_handler)
     app.add_exception_handler(IntegrityError, _integrity_handler)
+    app.add_exception_handler(DBAPIError, _database_error_handler)
     app.add_exception_handler(StarletteHTTPException, _http_error_handler)
 
     health, system = _platform_routers(app_version)

@@ -292,3 +292,18 @@ async def test_reset_password_target_promoted_during_hashing_is_denied(client, m
     )
     assert response.json()["code"] == "users.cannot_manage_higher"
     await login(client, "target")
+
+
+async def test_nul_characters_are_rejected_as_invalid_input(client):
+    # PostgreSQL 的文字欄位存不了 NUL 字元, JSON 與網址卻都寫得出來。
+    admin = await admin_headers(client)
+    new_user = {"username": "amy", "nickname": "Amy\x00", "password": PASSWORD}
+    responses = [
+        await client.post("/api/users/login", json={"username": "a\x00", "password": PASSWORD}),
+        await client.post("/api/users", headers=admin, json=new_user),
+        await client.get("/api/users", headers=admin, params={"keyword": "a\x00"}),
+        await client.post("/api/roles", headers=admin, json={"name": "a\x00", "permissions": []}),
+    ]
+    assert [(r.status_code, r.json()["code"]) for r in responses] == [
+        (422, "validation.invalid")
+    ] * len(responses)

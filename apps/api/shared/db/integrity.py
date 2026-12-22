@@ -1,17 +1,18 @@
-"""資料庫完整性錯誤的判讀。
+"""資料庫錯誤的判讀。
 
 比對 SQLSTATE 而不是訊息字串: 訊息會隨 PostgreSQL 的語系改變。
 """
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from shared.errors import REFERENCE_NOT_FOUND, STILL_REFERENCED, ErrorSpec
 
 _UNIQUE_VIOLATION = "23505"
 _FOREIGN_KEY_VIOLATION = "23503"
+_CHARACTER_NOT_IN_REPERTOIRE = "22021"
 
 
-def _sqlstate(error: IntegrityError) -> str | None:
+def _sqlstate(error: DBAPIError) -> str | None:
     return getattr(error.orig, "sqlstate", None)
 
 
@@ -31,3 +32,8 @@ def foreign_key_error(error: IntegrityError) -> ErrorSpec | None:
         return None
     statement = (error.statement or "").lstrip().upper()
     return STILL_REFERENCED if statement.startswith("DELETE") else REFERENCE_NOT_FOUND
+
+
+def is_unstorable_text(error: DBAPIError) -> bool:
+    """是不是文字裡有 PostgreSQL 存不了的字元 (NUL)。"""
+    return _sqlstate(error) == _CHARACTER_NOT_IN_REPERTOIRE
