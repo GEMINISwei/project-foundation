@@ -1,12 +1,13 @@
 """出錯時的行為: 沒被處理的例外、外鍵違反, 以及平台內建的清理任務。"""
 
+import traceback
 from datetime import UTC, datetime, timedelta
 
 import httpx2
 import pytest
 from fastapi import APIRouter
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.permissions import Permission
 from app.registry import ENABLED_MODULES
@@ -72,6 +73,26 @@ async def test_an_unhandled_error_becomes_a_500_and_rolls_everything_back(db_rea
     assert body["request_id"] == response.headers["x-request-id"]
     async with independent_session() as session:
         assert await session.get(ScheduleState, "half-written") is None
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "statement",
+    [
+        # 值在 SQL 的參數裡。
+        "SELECT CAST(:value AS text) || CAST(1 / 0 AS text)",
+        # 值在 PostgreSQL 的 DETAIL 裡: 違反 NOT NULL 時會列出整列的內容。
+        "INSERT INTO job_schedules (name, last_fire_at) VALUES (:value, NULL)",
+    ],
+)
+async def test_database_errors_do_not_carry_the_submitted_values(db_ready, statement):
+    # 不能直接寫在 execute 那一行: traceback 會印出原始碼。
+    params = {"value": "submitted-secret"}
+    with pytest.raises(DBAPIError) as caught:
+        async with independent_session() as session:
+            await session.execute(text(statement), params)
+    # log 與 jobs.last_error 寫的就是這份完整的 traceback, 包含驅動程式的原始例外。
+    assert "submitted-secret" not in "".join(traceback.format_exception(caught.value))
 
 
 @pytest.mark.integration
