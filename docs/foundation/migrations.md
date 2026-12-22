@@ -21,8 +21,23 @@ make db migration "add product price"   # 需要開發環境在執行 (make star
 - **migration 只往前**。`downgrade()` 留著自動產生的內容即可，部署流程不會執行它。
 - **已經發版的 migration 不能修改或刪除**（CI 的 `migrations` 會擋），要改結構就新增一支。
 - model 與 migration 不一致時 CI 的 `api-integration` 會失敗。
+- 在有資料的資料庫上會失敗的 migration，同一個 job 也會擋下（[說明](#在有資料的資料庫上驗證)）。
 - 新增的資料表要列在模組 manifest 的 `models`，否則 migration 看不到它。
 - 資料表與約束的名稱由 `shared/db/base.py` 的命名規則決定，不要手動取名。
+
+## 在有資料的資料庫上驗證
+
+部署時先停服務才跑 migration，在那裡失敗就會停在維護狀態。`apps/api/tests/app/test_migrations.py` 從第一支開始
+逐支升級，每一支執行之前每張表都有兩筆資料，可以是空值的欄位留空。新增的 migration 自動涵蓋，本機單獨跑：
+
+```bash
+make check integration tests/app/test_migrations.py
+```
+
+- **說某一支 migration 失敗**：改 migration（補預設值或回填），不是改測試。
+- **說產生的資料不符合約束，或不知道怎麼產生**：資料是依欄位型別產生的。有 `CHECK` 或特殊型別的欄位，
+  在測試檔的 `SAMPLE_VALUES` 加上兩個合法的值。
+- **驗不到的**：資料量大時要跑多久、鎖住資料表多久，以及只有實際資料才有的情況（例如既有的值重複）。
 
 ## 發版之前可以整理
 
