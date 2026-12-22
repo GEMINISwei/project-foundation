@@ -232,10 +232,10 @@ async def test_an_old_file_without_a_record_is_removed(root, refs):
 
 
 async def test_an_old_unfinished_temporary_file_is_removed(root, refs):
-    (root / "products").mkdir()
-    temporary = root / "products" / f"{uploads.TEMP_PREFIX}abc"
+    (root / uploads.TEMP_DIR).mkdir()
+    temporary = root / uploads.TEMP_DIR / "abc"
     temporary.write_bytes(b"half")
-    fresh = root / "products" / f"{uploads.TEMP_PREFIX}def"
+    fresh = root / uploads.TEMP_DIR / "def"
     fresh.write_bytes(b"half")
     age(temporary, days=2)
 

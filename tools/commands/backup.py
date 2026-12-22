@@ -51,6 +51,10 @@ USAGE = (__doc__ or "").split("\n\n")[1]
 UPLOADS_DIR = "/app/uploads"
 #: 與 apps/api/shared/uploads.py 的 BACKUP_LOCK 相同。
 BACKUP_LOCK = 0x75706C6F616473
+#: 與 apps/api/shared/uploads.py 的 TEMP_DIR 相同。存檔先寫在這裡再改名搬走, 打包途中檔案會消失,
+#: tar 讀不到就整次失敗; 只排除檔名不夠 (tar 先讀檔案資訊才判斷排除), 要整個目錄略過。
+#: 暫存檔沒有紀錄指向它, 不必備份。
+UPLOAD_TEMP_DIR = ".tmp"
 LOGGED_SERVICES = ("nginx", "web", "api", "worker", "postgres")
 
 
@@ -156,8 +160,10 @@ def backup_all(env: dict[str, str], *, deploy: bool = False) -> None:
                 partial[dump], ["docker", "exec", container(env, "postgres"), "sh", "-c", pg_dump]
             )
             # 不壓縮: 圖片與影片本身已經壓過。
+            exclude = f"--exclude=./{UPLOAD_TEMP_DIR}"
             dump_to(
-                partial[uploads], uploads_command(env, "tar", "-C", UPLOADS_DIR, "-cf", "-", ".")
+                partial[uploads],
+                uploads_command(env, "tar", "-C", UPLOADS_DIR, exclude, "-cf", "-", "."),
             )
             for final, temporary in partial.items():
                 temporary.replace(final)
