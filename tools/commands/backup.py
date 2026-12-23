@@ -371,6 +371,10 @@ MARKER_INSERT = (
     "VALUES (gen_random_uuid(), now(), 'backup_roundtrip_marker', '-', '-', '-', true, '{}')"
 )
 MARKER_COUNT = "SELECT count(*) FROM audit_logs WHERE event = 'backup_roundtrip_marker'"
+# 備份之後的新版才有的資料表: 外鍵指向備份裡的表, 還原時最容易擋住舊表的刪除。
+NEWER_TABLE = "backup_roundtrip_newer"
+NEWER_TABLE_CREATE = f"CREATE TABLE {NEWER_TABLE} (user_id uuid REFERENCES users (id))"
+NEWER_TABLE_EXISTS = f"SELECT to_regclass('public.{NEWER_TABLE}') IS NOT NULL"
 
 
 def _psql(env: dict[str, str], query: str) -> str:
@@ -412,6 +416,7 @@ def verify_roundtrip(env: dict[str, str]) -> None:
             dump = backups.list_backups("dump")[0].path
 
             _psql(env, MARKER_INSERT)
+            _psql(env, NEWER_TABLE_CREATE)
             marker_file = f"{UPLOADS_DIR}/.{ROUNDTRIP_MARKER}"
             subprocess.run(uploads_command(env, "touch", marker_file, writable=True), check=True)
             if _psql(env, MARKER_COUNT) != "1" or not _marker_file_exists(env):
@@ -421,6 +426,8 @@ def verify_roundtrip(env: dict[str, str]) -> None:
 
             if _psql(env, MARKER_COUNT) != "0":
                 fail("備份還原驗證：資料庫還原之後，備份之後才新增的紀錄還在")
+            if _psql(env, NEWER_TABLE_EXISTS) != "f":
+                fail("備份還原驗證：資料庫還原之後，備份之後才建立的資料表還在")
             if _marker_file_exists(env):
                 fail("備份還原驗證：上傳的檔案還原之後，備份之後才新增的檔案還在")
             if not entry_responds(env):
