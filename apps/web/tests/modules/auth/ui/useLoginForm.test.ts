@@ -32,4 +32,23 @@ describe("useLoginForm", () => {
     await waitFor(() => expect(result.current.isPending).toBe(false))
     expect(loginUser).toHaveBeenCalledTimes(1)
   })
+
+  it("登入時斷線會顯示登入失敗，保留輸入的內容", async () => {
+    loginUser.mockRejectedValue(new TypeError("Failed to fetch"))
+    const { result } = renderHook(() => useLoginForm({}))
+
+    act(() => {
+      result.current.changeValue("username", "admin")
+    })
+    act(() => {
+      result.current.changeValue("password", "password-123")
+    })
+    act(() => {
+      result.current.submit()
+    })
+
+    await waitFor(() => expect(result.current.notifyState.open).toBe(true))
+    expect(result.current.notifyState.message).toBe("登入失敗")
+    expect(result.current.values).toEqual({ username: "admin", password: "password-123" })
+  })
 })

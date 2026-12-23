@@ -1,12 +1,11 @@
 "use client"
 
-import { useEffect, useRef, useState, useTransition } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { errorMessage } from "@/shared/api/result"
 import { createActionFormData } from "@/shared/api/action-form-data"
 import { useLocale, useT } from "@/shared/i18n/context"
 import { LOGIN_PATH, LOGIN_REDIRECT_REASONS } from "@/shared/session/login-contract"
-import { useNotify } from "@/shared/ui"
+import { useActionSubmit, useNotify } from "@/shared/ui"
 import { loginUser } from "../actions"
 import { authMessages } from "../i18n"
 import { LOGIN_REDIRECT_MESSAGE_KEYS } from "../constants"
@@ -30,9 +29,7 @@ export function useLoginForm({ reason }: UseLoginFormParams) {
   const [errors, setErrors] = useState<LoginFormErrors>({})
   const [isSubmit, setIsSubmit] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
-  const [isPending, startTransition] = useTransition()
-  // 同 shared/ui 的 useActionSubmit: isPending 要等重新渲染才生效, 連按 Enter 要另外同步擋。
-  const inFlight = useRef(false)
+  const { isPending, submit } = useActionSubmit()
   // 登入與註冊共用通知狀態管理。
   const { notify, notifyError, closeNotify } = useNotify()
 
@@ -73,24 +70,11 @@ export function useLoginForm({ reason }: UseLoginFormParams) {
       setIsSubmit(true)
 
       if (Object.values(nextErrors).some(Boolean)) return
-      if (inFlight.current) return
-      inFlight.current = true
 
-      startTransition(async () => {
-        let res: Awaited<ReturnType<typeof loginUser>>
-        try {
-          res = await loginUser(createActionFormData(values))
-        } finally {
-          inFlight.current = false
-        }
-
-        if (res.ok) {
-          router.push("/")
-
-          return
-        }
-
-        notifyError(errorMessage(res, t("loginFailed")))
+      submit(() => loginUser(createActionFormData(values)), {
+        onSuccess: () => router.push("/"),
+        onError: notifyError,
+        errorFallback: t("loginFailed"),
       })
     },
   }
