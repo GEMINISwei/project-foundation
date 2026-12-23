@@ -1068,3 +1068,59 @@ def test_specs_must_take_test_from_the_shared_support():
     }
 
     assert e2e_command().direct_playwright_imports(specs) == ["tests/a.spec.ts", "tests/c.setup.ts"]
+
+
+def init_command(monkeypatch, root: Path, script: str = ""):
+    """在 root 執行的 init 模組, 同步腳本換成 script。"""
+    from tools.commands import init
+
+    monkeypatch.setattr(init, "REPO_ROOT", root)
+    if script:
+        path = root / init.SYNC_SCRIPT
+        path.parent.mkdir(parents=True)
+        path.write_text(script)
+    return init
+
+
+def test_init_asks_the_sync_script_to_record_the_foundation_version(tmp_path, monkeypatch):
+    script = "import sys; open('.foundation.json', 'w').write(' '.join(sys.argv[1:]))"
+    init = init_command(monkeypatch, tmp_path, script)
+    (tmp_path / ".git").mkdir()
+
+    init.record_foundation()
+
+    assert (tmp_path / ".foundation.json").read_text() == "init"
+
+
+def test_init_keeps_an_existing_foundation_record(tmp_path, monkeypatch, capfd):
+    # 重跑 make init 不能把同步過的紀錄改回起點, 沒有網路時也不該出現警告。
+    init = init_command(monkeypatch, tmp_path, "raise SystemExit('不該執行')")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".foundation.json").write_text("synced")
+
+    init.record_foundation()
+
+    assert (tmp_path / ".foundation.json").read_text() == "synced"
+    assert "".join(capfd.readouterr()) == ""
+
+
+def test_init_goes_on_when_the_foundation_version_cannot_be_recorded(tmp_path, monkeypatch, capfd):
+    init = init_command(monkeypatch, tmp_path, "raise SystemExit('連不上 foundation')")
+    (tmp_path / ".git").mkdir()
+
+    init.record_foundation()
+
+    output = "".join(capfd.readouterr())
+    assert "連不上 foundation" in output
+    assert "警告" in output
+
+
+def test_init_explains_when_the_project_is_not_a_git_repo_yet(tmp_path, monkeypatch, capfd):
+    # 專案放在別的 repo 底下時, git 會找到外層那個, 紀錄就寫錯地方。
+    init = init_command(monkeypatch, tmp_path, "raise SystemExit('不該執行')")
+
+    init.record_foundation()
+
+    output = "".join(capfd.readouterr())
+    assert "git init" in output
+    assert "不該執行" not in output

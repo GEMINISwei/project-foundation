@@ -1,4 +1,4 @@
-"""make init dev|prod: 產生 .env、檢查環境, 開發機另外安裝相依。
+"""make init dev|prod: 產生 .env、檢查環境, 開發機另外安裝相依並記錄 foundation 的版本。
 
 已經有 .env 時不覆寫任何值, 只補上 .env.example 新增的變數。
 """
@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import base64
+import os
 import re
 import secrets
 import shutil
@@ -28,6 +29,7 @@ GENERATED: dict[str, Callable[[], str]] = {
         secrets.token_bytes(32)
     ).decode(),
 }
+SYNC_SCRIPT = ".agents/skills/sync-foundation/scripts/sync.py"
 MIN_UV_VERSION = (0, 13)
 PROJECT_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
@@ -129,6 +131,21 @@ def install_dev_dependencies() -> None:
         subprocess.run(["git", "config", "core.hooksPath", ".githooks"], cwd=REPO_ROOT, check=True)
 
 
+def record_foundation() -> None:
+    """記下專案是從 foundation 的哪個 commit 開始的; 做不到不影響開發, 只提醒。"""
+    if (REPO_ROOT / ".foundation.json").exists() or not (REPO_ROOT / SYNC_SCRIPT).exists():
+        return
+    # 不能交給 git 判斷: 專案放在別的 repo 底下時, 它會找到外層那個。
+    if not (REPO_ROOT / ".git").exists():
+        print("警告：這裡還不是 git repo，沒有記錄 foundation 的版本（git init 後再執行一次）")
+        return
+    # 要登入才讀得到時直接失敗, 不停下來等輸入。
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    command = [sys.executable, SYNC_SCRIPT, "init"]
+    if subprocess.run(command, cwd=REPO_ROOT, env=env, check=False).returncode != 0:
+        print("警告：沒有記錄 foundation 的版本，之後不能同步它的更新（原因見上方訊息）")
+
+
 def run(_name: str, args: list[str]) -> None:
     if len(args) != 1 or args[0] not in MODES:
         fail(USAGE)
@@ -137,6 +154,7 @@ def run(_name: str, args: list[str]) -> None:
     write_env(mode)
     if mode == "development":
         install_dev_dependencies()
+        record_foundation()
     elif not backup_schedule.available():
         print("警告：這台主機沒有 crontab，沒辦法設定定期備份（安裝 cron 後 make backup schedule）")
     else:
