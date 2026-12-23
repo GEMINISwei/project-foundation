@@ -126,6 +126,78 @@ def test_init_refuses_to_overwrite_an_existing_record(child: Path, foundation: P
     assert record(child) == before
 
 
+def test_init_finds_the_commit_the_child_was_copied_from(tmp_path: Path, foundation: Path) -> None:
+    # foundation 在複製之後又往前走: 記成最新的 commit 會安靜地跳過中間的修正。
+    copied = git(foundation, "rev-parse", "HEAD")
+    write(foundation, {"Makefile": "all:\n\techo newer\n"})
+    commit(foundation, "newer")
+    repo = new_repo(tmp_path / "child", INITIAL)
+    write(repo, {"README.md": "# 我的專案\n"})
+    commit(repo, "feat: 專案自己的改動")
+
+    result = sync(repo, "init", str(foundation))
+
+    assert result.returncode == 0, result.stderr
+    assert record(repo)["commit"] == copied
+
+
+def test_init_finds_the_commit_before_the_first_commit(tmp_path: Path, foundation: Path) -> None:
+    copied = git(foundation, "rev-parse", "HEAD")
+    write(foundation, {"Makefile": "all:\n\techo newer\n"})
+    commit(foundation, "newer")
+    repo = tmp_path / "child"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    write(repo, {**INITIAL, ".git/info/exclude": ".env\n", ".env": "SECRET=1\n"})
+
+    result = sync(repo, "init", str(foundation))
+
+    assert result.returncode == 0, result.stderr
+    assert record(repo)["commit"] == copied
+    # 只是比對內容, 不替使用者把檔案放進 index。
+    assert git(repo, "diff", "--cached", "--name-only") == ""
+
+
+def test_init_uses_the_shared_commit_when_history_was_kept(
+    tmp_path: Path, foundation: Path
+) -> None:
+    write(foundation, {"Makefile": "all:\n\techo second\n"})
+    copied = commit(foundation, "second")
+    repo = tmp_path / "child"
+    git(tmp_path, "clone", "-q", str(foundation), str(repo))
+    git(repo, "remote", "remove", "origin")
+    write(repo, {"README.md": "# 我的專案\n"})
+    commit(repo, "feat: 專案自己的改動")
+    write(foundation, {"Makefile": "all:\n\techo third\n"})
+    commit(foundation, "third")
+
+    result = sync(repo, "init", str(foundation))
+
+    assert result.returncode == 0, result.stderr
+    assert record(repo)["commit"] == copied
+
+
+def test_init_does_not_guess_when_no_commit_matches(tmp_path: Path, foundation: Path) -> None:
+    repo = new_repo(tmp_path / "child", {**INITIAL, "Makefile": "all:\n\techo edited\n"})
+
+    result = sync(repo, "init", str(foundation))
+
+    assert result.returncode != 0
+    assert not (repo / ".foundation.json").exists()
+    assert f"init {foundation} <commit>" in result.stderr
+
+
+def test_init_in_foundation_itself_records_nothing(foundation: Path) -> None:
+    url = "https://github.com/Someone/foundation.git"
+    git(foundation, "remote", "add", "origin", "git@github.com:someone/foundation.git")
+
+    result = sync(foundation, "init", url)
+
+    assert result.returncode == 0, result.stderr
+    assert "foundation 本身" in result.stdout
+    assert not (foundation / ".foundation.json").exists()
+
+
 @pytest.mark.parametrize("command", ["plan", "apply"])
 def test_without_record_explains_how_to_initialize(foundation: Path, command: str) -> None:
     # foundation 本身沒有同步紀錄: 在這裡執行要停下來, 不是把自己當成子專案。
