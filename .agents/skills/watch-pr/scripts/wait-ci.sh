@@ -21,10 +21,18 @@ if [ "$(git rev-parse '@{u}' 2>/dev/null || true)" != "${sha}" ]; then
     exit 2
 fi
 
+# 同一個 commit 可能有好幾個 run (push 後馬上改 PR 描述), 前一個會被 concurrency 取消; 兩個在同一秒建立時,
+# 被取消的那個可能排在前面。所以取第一個沒被取消的, 全部都被取消才回傳第一個。
 latest_run() {
-    gh run list --commit "${sha}" --workflow "$1" --limit 1 \
+    local runs
+    runs="$(gh run list --commit "${sha}" --workflow "$1" --limit 20 \
         --json databaseId,status,conclusion \
-        --jq '.[] | "\(.databaseId) \(.status) \(.conclusion)"'
+        --jq '.[] | "\(.databaseId) \(.status) \(.conclusion)"')" || return 1
+    awk '
+        NR == 1 { chosen = $0 }
+        $3 != "cancelled" { chosen = $0; exit }
+        END { print chosen }
+    ' <<<"${runs}"
 }
 
 failed_jobs() {

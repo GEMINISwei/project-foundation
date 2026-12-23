@@ -120,6 +120,60 @@ def test_a_run_that_did_not_succeed_is_reported(tmp_path: Path, conclusion: str)
     assert result.stdout.splitlines() == [f"PR {conclusion} 2 pr"]
 
 
+def test_a_run_cancelled_by_another_run_is_ignored(tmp_path: Path) -> None:
+    # push 後馬上改 PR 描述, 兩個 run 在同一秒建立, 被取消的那個可能排在前面。
+    result, calls = wait(
+        tmp_path,
+        ci=["1 completed success"],
+        pr=[
+            "2 completed cancelled\n3 in_progress ",
+            "2 completed cancelled\n3 completed success",
+        ],
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines() == ["CI success 1", "PR success 3"]
+    # 假的 gh 不看 --limit: 只取一筆的話, 真的 gh 不會回傳後面那個 run。
+    limits = [int(call[call.index("--limit") + 1]) for call in calls if "--limit" in call]
+    assert all(limit > 1 for limit in limits)
+
+
+def test_a_failure_behind_a_cancelled_run_is_reported(tmp_path: Path) -> None:
+    result, _ = wait(
+        tmp_path,
+        ci=["1 in_progress "],
+        pr=["2 completed cancelled\n3 completed failure"],
+        failed_jobs={"3": "pr"},
+    )
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["PR failure 3 pr"]
+
+
+def test_a_newer_run_wins_over_an_older_failure(tmp_path: Path) -> None:
+    # 描述格式不對而失敗, 改好之後的 run 才是現在的結果。
+    result, _ = wait(
+        tmp_path,
+        ci=["1 completed success"],
+        pr=["3 completed success\n2 completed failure"],
+        failed_jobs={"2": "pr"},
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines() == ["CI success 1", "PR success 3"]
+
+
+def test_reports_cancelled_when_every_run_was_cancelled(tmp_path: Path) -> None:
+    result, _ = wait(
+        tmp_path,
+        ci=["1 completed success"],
+        pr=["3 completed cancelled\n2 completed cancelled"],
+    )
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["PR cancelled 3"]
+
+
 @pytest.mark.parametrize("upstream", ["b" * 40, ""])
 def test_refuses_a_head_that_is_not_pushed(tmp_path: Path, upstream: str) -> None:
     # 沒 push 的 commit 不會有 run, 等下去只會等到逾時。
