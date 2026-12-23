@@ -5,8 +5,8 @@
     make check types         mypy (後端與 make 指令)、tsc
     make check contract      契約與前端型別跟程式一致 (只讀, 不改檔)
     make check migrations    已發版的 migration 沒有被修改或刪除
-    make check api-test      後端測試 (不含需要資料庫的)、agent hook 與 make 指令的測試;
-                             make 指令的再用主機支援的最低 Python 版本跑一次
+    make check api-test      後端測試 (不含需要資料庫的)、agent hook、skill 腳本與 make 指令的測試;
+                             後三者再用主機支援的最低 Python 版本跑一次
     make check integration [測試檔…]
                              起一個拋棄式的 PostgreSQL 跑全部後端測試與覆蓋率門檻,
                              再確認 model 與 migration 一致; 給了測試檔就只跑那幾個
@@ -38,7 +38,7 @@ COMPOSE_DIR = REPO_ROOT / "infra/compose"
 POSTGRES_IMAGE = "postgres:18.7-alpine"
 # 主機的 python3 支援到的最低版本, 與還支援它的最後一版測試套件。
 HOST_PYTHON = "3.9"
-HOST_PYTEST = ("--with", "pytest==8.4.2", "--with", "pytest-asyncio==1.2.0")
+HOST_PYTEST = ("pytest==8.4.2", "pytest-asyncio==1.2.0", "pytest-xdist==3.8.0")
 
 
 def sh(*command: str, cwd: Path = REPO_ROOT, env: dict[str, str] | None = None) -> None:
@@ -210,15 +210,16 @@ def run_api_test() -> None:
     step("api-test")
     quick = ("uv", "run", "--frozen", "pytest", "-q", "-n", "auto")
     sh(*quick, "-m", "not integration", cwd=API, env=EXPORT_ENV)
-    # agent 的 hook、skill 的腳本與 make 指令是獨立的小程式, 借用 api 的測試環境執行。
+    # agent 的 hook、skill 的腳本與 make 指令是獨立的小程式, 由主機的 python3 執行: 除了 api 的版本,
+    # 再用支援的最低版本跑一次, 用了太新的語法才看得出來。
+    packages = [f"--with={package}" for package in HOST_PYTEST]
+    host = ["uv", "run", "--no-project", "--isolated", "--python", HOST_PYTHON, *packages]
+    host += ["python", "-B", "-m", "pytest", "-q", "-n", "auto", "-p", "no:cacheprovider"]
     skills = sorted(tests.parent for tests in (REPO_ROOT / ".agents/skills").glob("*/tests"))
     for directory in (REPO_ROOT / ".agents/hooks", *skills, REPO_ROOT / "tools"):
         config = ("-c", str(directory / "pytest.ini"), "--rootdir", str(directory))
         sh(*quick, *config, str(directory / "tests"), cwd=API)
-    # 上面用的是 api 的 Python 版本; 主機上的 python3 可能舊得多, 用了新語法那裡看不出來。
-    host = ("uv", "run", "--no-project", "--isolated", "--python", HOST_PYTHON, *HOST_PYTEST)
-    tools = ("-c", "tools/pytest.ini", "--rootdir", "tools", "tools/tests")
-    sh(*host, "python", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", *tools)
+        sh(*host, *config, str(directory / "tests"))
 
 
 @contextmanager

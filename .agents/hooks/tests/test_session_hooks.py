@@ -9,6 +9,8 @@
 api 的虛擬環境, 抓不到使用者機器上 python3 太舊、腳本一跑就壞的情況。
 """
 
+from __future__ import annotations
+
 import json
 import shutil
 import subprocess

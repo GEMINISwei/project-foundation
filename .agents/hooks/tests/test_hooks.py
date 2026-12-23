@@ -10,6 +10,8 @@ hook 是 agent 動手當下的第一道防線: 擋下 git 與 CI 看不到的事
 
 """
 
+from __future__ import annotations
+
 import ast
 import json
 import re

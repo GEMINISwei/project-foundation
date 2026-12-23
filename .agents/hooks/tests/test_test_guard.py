@@ -11,6 +11,8 @@
 那個指令一定要使用者確認, 確認後寫下的放行只對列出的檔案、只在這個分支上有效。
 """
 
+from __future__ import annotations
+
 import json
 import re
 import shutil

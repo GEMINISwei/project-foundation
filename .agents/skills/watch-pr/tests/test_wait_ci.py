@@ -4,6 +4,8 @@
 GitHub 還沒收到 push 時看的是上一個 commit 早就通過的結果。兩種都會讓 agent 以為全綠。
 """
 
+from __future__ import annotations
+
 import json
 import os
 import subprocess
