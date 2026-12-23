@@ -3,6 +3,8 @@
 Job summary 列出新增的抑制註解、被改或刪的既有測試、被動到的防線檔案; 沒有要看的項目時只有一行。
 """
 
+from __future__ import annotations
+
 import json
 import shutil
 import subprocess

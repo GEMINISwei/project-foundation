@@ -8,6 +8,8 @@
 同意的方式相同: Claude 跳確認; Codex 擋下, 由 agent 執行申請指令 (一定跳確認)。
 """
 
+from __future__ import annotations
+
 import json
 import subprocess
 import sys
