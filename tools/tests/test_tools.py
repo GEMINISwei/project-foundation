@@ -1,9 +1,11 @@
 """make 指令裡會刪檔、會決定能不能部署的那幾段邏輯。"""
 
+from __future__ import annotations
+
 import shlex
 import subprocess
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -522,7 +524,7 @@ def test_doctor_follows_includes_in_the_host_nginx_config():
 
 
 def test_doctor_reports_certificate_expiry_by_severity():
-    now = datetime(2026, 11, 14, tzinfo=UTC)
+    now = datetime(2026, 11, 14, tzinfo=timezone.utc)
     domain = "app.example.com"
     assert doctor.certificate_line(domain, now + timedelta(days=67), "", now) == (
         "正常",

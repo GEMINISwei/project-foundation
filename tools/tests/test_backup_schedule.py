@@ -1,5 +1,5 @@
 import subprocess
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from tools import backup_schedule, backups
@@ -122,9 +122,9 @@ def test_a_host_without_crontab_gets_a_warning_instead_of_a_crash(monkeypatch, c
 @pytest.mark.parametrize(
     ("utc", "due"),
     [
-        (datetime(2026, 12, 17, 18, 0, tzinfo=UTC), True),  # 台北 02:00
-        (datetime(2026, 12, 18, 2, 0, tzinfo=UTC), False),  # 台北 10:00
-        (datetime(2026, 12, 17, 18, 30, tzinfo=UTC), False),
+        (datetime(2026, 12, 17, 18, 0, tzinfo=timezone.utc), True),  # 台北 02:00
+        (datetime(2026, 12, 18, 2, 0, tzinfo=timezone.utc), False),  # 台北 10:00
+        (datetime(2026, 12, 17, 18, 30, tzinfo=timezone.utc), False),
     ],
 )
 def test_a_run_is_due_only_at_a_configured_local_time(utc, due):
@@ -234,7 +234,7 @@ def test_the_scheduled_command_does_nothing_outside_its_time(schedule_log, monke
     assert not schedule_log.exists()
 
 
-NOW = datetime(2026, 12, 18, 3, 0, tzinfo=UTC)
+NOW = datetime(2026, 12, 18, 3, 0, tzinfo=timezone.utc)
 
 
 def test_doctor_warns_when_there_is_no_schedule():
