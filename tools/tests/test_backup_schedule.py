@@ -1,10 +1,10 @@
 import subprocess
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from tools import backup_schedule, backups
 from tools.backup_schedule import Schedule
-from tools.commands import backup, doctor, init
+from tools.commands import backup, doctor, init, logs
 
 PROJECT = "app"
 ENV = {"COMPOSE_PROJECT_NAME": PROJECT, "MODE": "production", "TIMEZONE": "Asia/Taipei"}
@@ -122,9 +122,9 @@ def test_a_host_without_crontab_gets_a_warning_instead_of_a_crash(monkeypatch, c
 @pytest.mark.parametrize(
     ("utc", "due"),
     [
-        (datetime(2026, 12, 17, 18, 0, tzinfo=UTC), True),  # 台北 02:00
-        (datetime(2026, 12, 18, 2, 0, tzinfo=UTC), False),  # 台北 10:00
-        (datetime(2026, 12, 17, 18, 30, tzinfo=UTC), False),
+        (datetime(2026, 12, 17, 18, 0, tzinfo=timezone.utc), True),  # 台北 02:00
+        (datetime(2026, 12, 18, 2, 0, tzinfo=timezone.utc), False),  # 台北 10:00
+        (datetime(2026, 12, 17, 18, 30, tzinfo=timezone.utc), False),
     ],
 )
 def test_a_run_is_due_only_at_a_configured_local_time(utc, due):
@@ -163,6 +163,65 @@ def test_a_failed_backup_is_recorded_and_not_pruned(schedule_log, monkeypatch):
     assert not succeeded
 
 
+def backups_that_return(monkeypatch, *returncodes):
+    """每次備份依序以這些結束碼結束, 並印出一行自己的輸出。"""
+    remaining = list(returncodes)
+
+    def run(command, *, stdout, **_kwargs):
+        if "prune" in command:
+            return subprocess.CompletedProcess(command, 0)
+        code = remaining.pop(0)
+        stdout.write(f"backup output {code}\n")
+        return subprocess.CompletedProcess(command, code)
+
+    monkeypatch.setattr(backup_schedule.subprocess, "run", run)
+
+
+def test_a_failure_stays_in_the_log_after_later_runs_succeed(schedule_log, monkeypatch):
+    backups_that_return(monkeypatch, 1, 0)
+    backup_schedule.run_backup(Schedule(("02:00",), 7))
+    backup_schedule.run_backup(Schedule(("02:00",), 7))
+
+    content = schedule_log.read_text(encoding="utf-8")
+    assert content.index("backup output 1") < content.index("backup output 0")
+    assert backup_schedule.last_result()[0]
+
+
+def test_the_log_does_not_grow_without_limit(schedule_log, monkeypatch):
+    monkeypatch.setattr(backup_schedule, "MAX_LOG_LINES", 5)
+    schedule_log.write_text("old line\n" * 100, encoding="utf-8")
+    backups_that_return(monkeypatch, 0)
+    backup_schedule.run_backup(Schedule(("02:00",), 7))
+    assert schedule_log.read_text(encoding="utf-8").count("old line") == 5
+
+
+def test_a_run_that_cannot_even_start_leaves_its_error_in_the_log(tmp_path, monkeypatch):
+    # 備份開始之前就失敗 (.env 壞掉、程式載入不了) 時, cron 這一行是唯一看得到錯誤的地方。
+    log = tmp_path / "backups" / "schedule.log"
+    monkeypatch.setattr(backup_schedule, "LOG", log)
+    monkeypatch.setattr(backup_schedule, "REPO_ROOT", tmp_path)
+    line = backup_schedule.cron_line(PROJECT, Schedule(("02:00",), 10))
+    subprocess.run(["sh", "-c", line.split(" ", 5)[5]], check=False)
+    assert "No module named" in log.read_text(encoding="utf-8")
+    assert log.parent.stat().st_mode & 0o777 == 0o700
+
+
+def test_logs_errors_lists_recent_scheduled_backup_failures(schedule_log, monkeypatch, capsys):
+    now = datetime.now().astimezone()
+    schedule_log.write_text(
+        f"結果：失敗 {(now - timedelta(hours=5)).isoformat()}\n"
+        f"結果：成功 {(now - timedelta(minutes=20)).isoformat()}\n"
+        f"結果：失敗 {(now - timedelta(minutes=10)).isoformat()}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(logs, "load_env", lambda: ENV)
+    monkeypatch.setattr(logs, "read_logs", lambda *_args: [])
+    logs.run("logs", ["errors", "60"])
+    output = capsys.readouterr().out
+    assert output.count("定期備份失敗") == 1
+    assert "沒有錯誤或警告" not in output
+
+
 def test_the_scheduled_command_does_nothing_outside_its_time(schedule_log, monkeypatch):
     ran = []
     monkeypatch.setattr(backup, "load_env", lambda: ENV)
@@ -175,7 +234,7 @@ def test_the_scheduled_command_does_nothing_outside_its_time(schedule_log, monke
     assert not schedule_log.exists()
 
 
-NOW = datetime(2026, 12, 18, 3, 0, tzinfo=UTC)
+NOW = datetime(2026, 12, 18, 3, 0, tzinfo=timezone.utc)
 
 
 def test_doctor_warns_when_there_is_no_schedule():

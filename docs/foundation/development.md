@@ -63,6 +63,7 @@ make logs api        # 看某個服務的 log
 ## 程式碼風格
 
 - **後端**：`ruff check` 與 `ruff format`（行寬 100）、mypy 嚴格模式、import-linter。
+- **`make` 指令（`tools/`）**：同一份 ruff 規則與 mypy 嚴格模式，語法以 Python 3.9 為準。
 - **前端**：ESLint（行寬 100、函式長度與複雜度有上限）、`tsc`、dependency-cruiser、knip（不留未使用的匯出）。
 - 函式長度與複雜度的上限是防退步的地板，擋「長到沒人敢動」，不是逼人拆碎。
 

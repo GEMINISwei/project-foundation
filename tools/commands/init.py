@@ -5,11 +5,13 @@
 
 from __future__ import annotations
 
+import base64
 import re
 import secrets
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 
 from tools import backup_schedule
 from tools.env import ENV_EXAMPLE, ENV_FILE, REPO_ROOT, fail, load_env, parse_env_file
@@ -18,13 +20,13 @@ USAGE = "用法：make init dev|prod"
 MODES = {"dev": "development", "prod": "production"}
 
 # 自動產生的祕密: 變數名稱 → 產生方式。
-GENERATED = {
+GENERATED: dict[str, Callable[[], str]] = {
     "POSTGRES_PASSWORD": lambda: secrets.token_hex(24),
     "JWT_SECRET_KEY": lambda: secrets.token_hex(32),
     # Next 要求 base64 編碼的 32 bytes。
-    "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY": lambda: (
-        __import__("base64").b64encode(secrets.token_bytes(32)).decode()
-    ),
+    "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY": lambda: base64.b64encode(
+        secrets.token_bytes(32)
+    ).decode(),
 }
 MIN_UV_VERSION = (0, 13)
 PROJECT_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")

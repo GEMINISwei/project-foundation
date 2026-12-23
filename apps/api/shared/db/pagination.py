@@ -69,7 +69,7 @@ def _encode(row: Entity) -> str:
 def _decode(cursor: str) -> tuple[datetime, uuid.UUID]:
     try:
         created_at, row_id = json.loads(base64.urlsafe_b64decode(cursor.encode()))
-        return datetime.fromisoformat(created_at), uuid.UUID(row_id)
+        return datetime.fromisoformat(created_at), uuid.UUID(str(row_id))
     except (ValueError, TypeError, binascii.Error) as error:
         raise INVALID_CURSOR() from error
 

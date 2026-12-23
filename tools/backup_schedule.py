@@ -1,10 +1,11 @@
 """定期備份的排程: 部署帳號 crontab 裡, 每個專案一行。
 
-    0 * * * * cd /srv/app && … backup scheduled 02:00 10 >/dev/null 2>&1 # backup-schedule:app
+    0 * * * * cd /srv/app && … backup scheduled 02:00 10 >> …/schedule.log # backup-schedule:app
 
 cron 照主機的時區, 與 .env 的 TIMEZONE 不一定相同 (Linode 預設 UTC): 每小時在設定的分鐘觸發,
 由 `scheduled` 依 TIMEZONE 的當地時間判斷是不是設定的時刻, 不是就直接結束。時間與組數只存在這一行,
-改設定不必動 .env。每次實際執行的輸出寫進 backups/schedule.log, 最後一行記成功或失敗。
+改設定不必動 .env。歷次執行的輸出都留在 backups/schedule.log, 每次以一行成功或失敗結尾;
+備份還沒開始就出錯的 (.env 壞掉), 由 cron 那一行導進同一個檔案。
 """
 
 from __future__ import annotations
@@ -27,6 +28,8 @@ _TIME = re.compile(r"(?P<hour>[01]\d|2[0-3]):?(?P<minute>[0-5]\d)")
 # cron 的 PATH 只有 /usr/bin:/bin; docker 與 make 依安裝方式可能在 /usr/local/bin。
 _PATH = "/usr/local/bin:/usr/bin:/bin"
 _RESULT = re.compile(r"^結果：(成功|失敗) (\S+)$")
+#: 一次成功約 6 行: 每天一次可以留將近一年。
+MAX_LOG_LINES = 2000
 
 LOG: Path = backups.BACKUP_DIR / "schedule.log"
 
@@ -61,10 +64,11 @@ def _marker(project: str) -> str:
 def cron_line(project: str, schedule: Schedule) -> str:
     minutes = ",".join(sorted({str(int(item[3:])) for item in schedule.times}, key=int))
     command = (
-        f"cd {shlex.quote(str(REPO_ROOT))} && PATH={_PATH} "
+        f"cd {shlex.quote(str(REPO_ROOT))} && mkdir -p -m 700 {shlex.quote(str(LOG.parent))} && "
+        f"PATH={_PATH} "
         f"python3 -m tools backup scheduled {','.join(schedule.times)} {schedule.keep}"
     )
-    return f"{minutes} * * * * {command} >/dev/null 2>&1 {_marker(project)}"
+    return f"{minutes} * * * * {command} >> {shlex.quote(str(LOG))} 2>&1 {_marker(project)}"
 
 
 def available() -> bool:
@@ -122,10 +126,11 @@ def is_due(schedule: Schedule, now: datetime, timezone: str) -> bool:
 
 
 def run_backup(schedule: Schedule) -> bool:
-    """備份, 成功才清理舊的; 輸出與結果寫進 LOG。"""
+    """備份, 成功才清理舊的; 輸出與結果接在 LOG 後面。"""
     backups.ensure_private_dir()
+    _trim_log()
     tools = [sys.executable, "-m", "tools", "backup"]
-    with LOG.open("w", encoding="utf-8") as log:
+    with LOG.open("a", encoding="utf-8") as log:
         succeeded = (
             subprocess.run(tools, stdout=log, stderr=subprocess.STDOUT, check=False).returncode == 0
         )
@@ -136,6 +141,23 @@ def run_backup(schedule: Schedule) -> bool:
             f"結果：{'成功' if succeeded else '失敗'} {datetime.now().astimezone().isoformat()}\n"
         )
     return succeeded
+
+
+def _trim_log() -> None:
+    if not LOG.exists():
+        return
+    lines = LOG.read_text(encoding="utf-8").splitlines(keepends=True)
+    if len(lines) > MAX_LOG_LINES:
+        LOG.write_text("".join(lines[-MAX_LOG_LINES:]), encoding="utf-8")
+
+
+def failures(since: datetime) -> list[datetime]:
+    """`since` 之後失敗的時間, 舊到新。"""
+    if not LOG.exists():
+        return []
+    matches = map(_RESULT.match, LOG.read_text(encoding="utf-8").splitlines())
+    times = [datetime.fromisoformat(match[2]) for match in matches if match and match[1] == "失敗"]
+    return [time for time in times if time >= since]
 
 
 def last_result() -> tuple[bool, datetime] | None:

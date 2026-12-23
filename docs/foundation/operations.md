@@ -23,7 +23,7 @@
 
    ```bash
    make doctor            # 版本、設定、各服務狀態、資料庫結構、失敗的任務
-   make logs errors 60    # 最近 60 分鐘各服務的錯誤與警告 (含超過 1 秒的慢請求)
+   make logs errors 60    # 最近 60 分鐘各服務的錯誤與警告 (含超過 1 秒的慢請求), 以及失敗的定期備份
    make jobs list failed  # 失敗的背景任務與最後的錯誤訊息
    ```
 
@@ -52,6 +52,8 @@ web 伺服器端的錯誤與**瀏覽器端沒被接住的錯誤**（`event: clie
 | 某個操作失敗 | 錯誤訊息裡的 request id → `make logs trace` |
 | 登入被擋（429） | 限流：同一個 IP 加帳號 5 分鐘 10 次，同一個 IP 不分帳號 5 分鐘 50 次（共用出口 IP 的辦公室會一起算）。所有人都被擋時檢查主機有沒有送 `X-Real-IP` |
 | 排程沒有執行 | `make logs worker`、`make jobs list`；手動觸發 `make jobs run <任務名稱>` |
+| 背景任務失敗 | `make jobs list failed`；log 裡的 `job_failed` 有 `attempt` 與 `max_attempts`，兩個相等就是次數用完、不會再重試 |
+| 定期備份失敗 | `backups/schedule.log`；最後一行不是「結果：」代表還沒備份就出錯，或執行到一半被中斷 |
 | 服務週期性重啟，或 api 的行程反覆被補回來 | 記憶體上限（[正式環境的上限](#擴充)）：`docker inspect --format '{{.State.OOMKilled}}' <容器>` 是 `true` 就是被 OOM kill，`docker stats` 看當下用量。api 開多個行程時被 kill 的只有其中一個行程，容器不會重啟，log 裡會看到行程重新啟動 |
 
 ### log 保留多久
@@ -277,7 +279,8 @@ make backup restore uploads [檔案]   # 還原上傳的檔案
   部署前的備份在時間後面多一段 `_deploy`，與定期、手動的備份分開清理：部署的頻率低得多，混在一起會被每天的備份擠掉。
 - **定期備份**：`make init prod` 沒有排程時裝上預設的（每天 02:00、保留 10 組），之後用 `make backup schedule`
   修改或停用。排程是部署帳號 crontab 裡的一行，每個專案各自一行，crontab 的其他內容不動。
-  時間照 `.env` 的 `TIMEZONE`，不受主機時區影響。每次的輸出寫在 `backups/schedule.log`；
+  時間照 `.env` 的 `TIMEZONE`，不受主機時區影響。歷次的輸出都留在 `backups/schedule.log`
+  （最多 2000 行，每次以「結果：成功」或「結果：失敗」加時間結尾）；
   `make doctor` 在沒有排程、最近一次失敗或超過一天沒有成功時警告。
   搭配主機商的整機備份（例如 Linode Backup）時，把它的時段排在定期備份之後，快照就會包含剛產生的備份。
 - **備份不停服務**：先匯出資料庫，再打包上傳的檔案。上傳的檔案一定先於紀錄存在，備份期間上傳檔案的清理
