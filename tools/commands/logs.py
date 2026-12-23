@@ -3,7 +3,7 @@
     make logs                     跟著看全部服務
     make logs api                 只看一個服務 (nginx、web、api、worker、postgres、migrate)
     make logs trace <request-id>  這次請求在 nginx、web、api、worker 的所有紀錄, 依時間排序
-    make logs errors [分鐘]       最近 N 分鐘 (預設 60) 的錯誤與警告
+    make logs errors [分鐘]       最近 N 分鐘 (預設 60) 的錯誤與警告, 含失敗的定期備份
 
 request id 顯示在錯誤畫面上, 也在回應的 X-Request-ID 標頭裡。
 LOG_DRIVER=journald 時讀主機的 journald, 重建容器之前的紀錄也查得到; 帳號要在 systemd-journal 群組。
@@ -16,7 +16,9 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import datetime, timedelta
 
+from tools import backup_schedule
 from tools.compose import SERVICES, compose, containers, log_driver
 from tools.env import fail, load_env
 
@@ -80,6 +82,16 @@ def search(env: dict[str, str], match: re.Pattern[str], since: str | None) -> in
     return len(found)
 
 
+def show_errors(env: dict[str, str], minutes: int) -> None:
+    since = f"{minutes}m" if log_driver(env) != "journald" else f"-{minutes}min"
+    found = search(env, PROBLEM, since)
+    failures = backup_schedule.failures(datetime.now().astimezone() - timedelta(minutes=minutes))
+    for failed_at in failures:
+        print(f"{failed_at.isoformat()} 定期備份失敗，原因見 backups/schedule.log")
+    if not found and not failures:
+        print(f"最近 {minutes} 分鐘沒有錯誤或警告")
+
+
 def run(_name: str, args: list[str]) -> None:
     env = load_env()
     searching = bool(args) and args[0] in ("trace", "errors")
@@ -96,13 +108,7 @@ def run(_name: str, args: list[str]) -> None:
         minutes = args[1] if len(args) == 2 else "60"
         if not minutes.isdigit():
             fail(USAGE)
-        if (
-            search(
-                env, PROBLEM, f"{minutes}m" if log_driver(env) != "journald" else f"-{minutes}min"
-            )
-            == 0
-        ):
-            print(f"最近 {minutes} 分鐘沒有錯誤或警告")
+        show_errors(env, int(minutes))
     elif len(args) == 1 and args[0] in SERVICES:
         compose(env, "logs", "--follow", "--tail", "200", args[0])
     else:

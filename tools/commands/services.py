@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Sequence
 
 from tools.compose import SERVICES, compose
 from tools.env import fail, load_env, require_env
@@ -19,7 +20,7 @@ from tools.env import fail, load_env, require_env
 USAGE = (__doc__ or "").split("\n\n")[1]
 
 
-def _table(rows: list[tuple[str, ...]]) -> list[str]:
+def _table(rows: Sequence[tuple[str, ...]]) -> list[str]:
     """每一欄從同一個位置開始, 最後一欄不補空白。"""
     widths = [max(len(row[index]) for row in rows) for index in range(len(rows[0]) - 1)]
     return [

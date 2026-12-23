@@ -65,7 +65,7 @@ def current_env() -> dict[str, str] | None:
 
 
 def is_production(env: dict[str, str] | None) -> bool:
-    return bool(env) and env.get("MODE") == "production"
+    return env is not None and env.get("MODE") == "production"
 
 
 def visible_commands(env: dict[str, str] | None) -> list[tuple[str, str]]:

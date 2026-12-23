@@ -216,7 +216,13 @@ class Worker:
                     raise RuntimeError("任務在執行途中被回收, 已經不屬於這個 worker")
         except Exception:
             error = traceback.format_exc()
-            log.exception("job_failed", job_id=str(job.id), job=job.name, attempt=job.attempts)
+            log.exception(
+                "job_failed",
+                job_id=str(job.id),
+                job=job.name,
+                attempt=job.attempts,
+                max_attempts=job.max_attempts,
+            )
         duration_ms = round((asyncio.get_running_loop().time() - started) * 1000, 1)
 
         if error is None:
