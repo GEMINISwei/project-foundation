@@ -43,6 +43,7 @@ from tools.compose import (
     describe,
     entry_responds,
     paused,
+    running_containers,
     wait_for_containers,
 )
 from tools.env import app_version, confirm, fail, load_env, require_env, require_mode
@@ -243,6 +244,7 @@ def restore(env: dict[str, str], target: str, file: str | None) -> None:
         fail(f"這一組備份少了上傳檔案的那一半：{sibling.name}")
     what = {"db": "資料庫的資料", "uploads": "所有上傳的檔案", "all": "資料庫與所有上傳的檔案"}
     confirm(f"將先完整備份一次，再以 {backup.label} 的備份取代目前{what[target]}，確定？")
+    stopped_version = None if target == "uploads" else stop_other_version(env, backup.version)
     apply_restore(env, target, path)
     print(f"還原完成：{backup.label}")
     if target != "uploads":
@@ -251,6 +253,35 @@ def restore(env: dict[str, str], target: str, file: str | None) -> None:
         # 資料庫的紀錄會指到上傳的檔案: 兩邊要來自同一組備份才對得起來。
         other_target = "uploads" if target == "db" else "db"
         print(f"同一組備份的另一半還沒還原：make backup restore {other_target} {sibling}")
+    if stopped_version:
+        print(
+            f"服務維持停止（原本執行的是{stopped_version}）：make start 啟動 v{backup.version}；"
+            f"接了自動部署的主機改成對 v{backup.version} 按 Run workflow"
+        )
+
+
+def stop_other_version(env: dict[str, str], version: str) -> str | None:
+    """執行中的程式不是這一版時, 還原前就停掉服務並回傳它的版本 (給人看的文字)。
+
+    還原完只會開回還原過程自己停掉的服務 (`paused`), 所以先停下的不會接上結構對不上的資料庫。
+    """
+    if not container_running(env, "api"):
+        return None
+    script = "from app.version import APP_VERSION; print(APP_VERSION)"
+    running = subprocess.run(
+        ["docker", "exec", container(env, "api"), "python", "-c", script],
+        # api 反覆重啟時讀不到: 那正是需要還原的時候, 不能擋下, 當成別的版本處理。
+        check=False,
+        text=True,
+        capture_output=True,
+    ).stdout.strip()
+    if running == version:
+        return None
+    active = running_containers()
+    for name in (name for service in WRITERS for name in containers(env, service)):
+        if name in active:
+            subprocess.run(["docker", "stop", name], check=True, capture_output=True)
+    return f" v{running}" if running else "讀不到版本的程式"
 
 
 AUTH_VERSION_MAX = "SELECT COALESCE(max(auth_version), 0) FROM users"
@@ -294,11 +325,20 @@ rm -rf "$old" "$swapping"
 # 還原資料庫與調高 auth_version 在同一個交易裡 ($1 是調高的語句, 讀不到還原前的值時是空的):
 # 分成兩步的話, 還原成立、調高之前中斷再重試, 讀到的「還原前的最大值」已經是倒退過的。
 # 先把備份檔轉成 SQL 再整份交給 psql: pg_restore 自己的 --single-transaction 夾不進額外的語句。
+# 先清空 public: --clean 只刪備份裡有的物件, 較新的版本多出來的資料表會留下,
+# 它的外鍵還會擋下舊表的刪除。
+# 重建時的擁有者與權限照 PostgreSQL 的預設。--clean 照樣要留: 它負責 public 以外的 schema。
 DATABASE_RESTORE = r"""
 set -e
 sql="$(mktemp)"
 trap 'rm -f "$sql"' EXIT
-pg_restore --clean --if-exists --no-owner --no-acl -f "$sql"
+cat > "$sql" <<'SQL'
+SET client_min_messages = warning;
+DROP SCHEMA public CASCADE;
+CREATE SCHEMA public AUTHORIZATION pg_database_owner;
+GRANT USAGE ON SCHEMA public TO PUBLIC;
+SQL
+pg_restore --clean --if-exists --no-owner --no-acl -f - >> "$sql"
 [ -z "$1" ] || printf '%s\n' "$1" >> "$sql"
 psql -v ON_ERROR_STOP=1 --single-transaction -q \
     -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f "$sql" > /dev/null

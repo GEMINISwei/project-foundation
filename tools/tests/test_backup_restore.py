@@ -6,7 +6,6 @@ SQL 在真的 PostgreSQL 上成不成立由 make e2e check 的備份還原驗證
 import subprocess
 
 import pytest
-
 from tools.commands import backup
 
 ENV = {"COMPOSE_PROJECT_NAME": "app", "MODE": "production"}
@@ -45,7 +44,8 @@ def host(tmp_path, monkeypatch):
     monkeypatch.setattr(backup, "app_version", lambda: "1.0.0")
     monkeypatch.setattr(backup, "confirm", lambda _question: None)
     monkeypatch.setattr(backup.subprocess, "run", run)
-    monkeypatch.setattr("tools.compose.running_containers", lambda: names)
+    for module in ("tools.compose", "tools.commands.backup"):
+        monkeypatch.setattr(f"{module}.running_containers", lambda: names)
     monkeypatch.setattr(backup, "apply_restore", lambda *_args: steps.append("restore"))
     return steps, lambda version: running.update(version=version), dump
 
@@ -58,6 +58,14 @@ def test_restoring_an_older_version_leaves_the_newer_services_stopped(host, caps
     assert steps == ["app-nginx", "app-web", "app-api", "app-worker-1", "restore"]
     output = capsys.readouterr().out
     assert "v1.1.0" in output and "make start" in output and "Run workflow" in output
+
+
+def test_a_crashing_api_does_not_block_the_restore(host, capsys):
+    steps, set_running, dump = host
+    set_running("")
+    backup.restore(ENV, "db", str(dump))
+    assert steps == ["app-nginx", "app-web", "app-api", "app-worker-1", "restore"]
+    assert "讀不到版本" in capsys.readouterr().out
 
 
 def test_restoring_the_running_version_lets_the_services_resume(host):
