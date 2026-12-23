@@ -22,7 +22,7 @@ export function formatRoleNames(user: UserInfo, t: UsersT, roleT: RolesT): strin
   return names.length > 0 ? names.join(t("roleSeparator")) : t("roleUnassigned")
 }
 
-/** 這一列可以做哪些操作。超級管理者的帳號後台完全不能動; 自己不能停用自己或改自己的角色。 */
+/** 這一列可以做哪些操作。超級管理者的帳號後台完全不能動; 自己不能停用自己、改自己的角色或重設自己的密碼。 */
 export function getUserActions(
   user: UserInfo,
   currentUserId: string | undefined,
@@ -33,7 +33,7 @@ export function getUserActions(
   const isSelf = user.id === currentUserId
   return {
     canEdit: manageable,
-    canResetPassword: manageable,
+    canResetPassword: manageable && !isSelf,
     canAssignRole: manageable && !isSelf && hasRoleOptions,
     canToggleStatus: manageable && !isSelf,
   }

@@ -3,7 +3,7 @@
 路由已經檢查過 `users:read`／`users:write`。這裡守的是有權限也不該做的事, 全部為了同一件事:
 後台的操作不能用來提權或把別人鎖在外面。
 
-- 不能停用自己、不能改自己的角色。
+- 不能停用自己、不能改自己的角色、不能重設自己的密碼 (要從設定頁更改, 那裡會驗證目前的密碼)。
 - 超級管理者的帳號後台完全不能動 (只能用指令), 超級管理者角色也不能指派。
 - 非超級管理者只能管理權限不超過自己的帳號 (停用的角色也算), 只能指派權限不超過自己的角色。
 """
@@ -27,6 +27,7 @@ from .errors import (
     CANNOT_ASSIGN_HIGHER_ROLE,
     CANNOT_CHANGE_SELF,
     CANNOT_MANAGE_HIGHER,
+    CANNOT_RESET_OWN_PASSWORD,
     ROLE_NOT_ASSIGNABLE,
     SUPER_ADMIN_PROTECTED,
     USER_NOT_FOUND,
@@ -164,6 +165,8 @@ async def disable_user(user_id: uuid.UUID, *, actor: Identity) -> UserInfo:
 
 async def reset_password(user_id: uuid.UUID, data: PasswordReset, *, actor: Identity) -> None:
     user, _ = await _manageable(user_id, actor)
+    if user.id == actor.id:
+        raise CANNOT_RESET_OWN_PASSWORD()
     await release_connection()
     password_hash = await passwords.hash_password(data.password)
     # 雜湊的幾百毫秒裡對方可能被升了權限, 寫入前用最新的資料再確認一次。

@@ -71,6 +71,10 @@ describe("getUserActions", () => {
     })
   })
 
+  it("對自己不提供重設密碼，要到設定頁輸入目前的密碼", () => {
+    expect(getUserActions(user([STAFF], "me"), "me", true, true).canResetPassword).toBe(false)
+  })
+
   it("超級管理者的帳號後台完全不能動", () => {
     expect(Object.values(getUserActions(user([SUPER]), "someone-else", true, true))).toEqual([
       false, false, false, false,

@@ -158,6 +158,19 @@ async def test_disabling_or_resetting_a_password_ends_that_users_sessions(client
     await login(client, "second", "Reset#12345")
 
 
+async def test_nobody_can_reset_their_own_password_from_the_admin_area(client):
+    admin = await admin_headers(client)
+    me, headers = await user_with(client, admin, "manager", ["users:write"])
+
+    reset = await client.put(
+        f"/api/users/{me['id']}/password", headers=headers, json={"password": "Reset#12345"}
+    )
+    assert reset.status_code == 403
+    assert reset.json()["code"] == "users.cannot_reset_own_password"
+    assert (await client.get("/api/users/me", headers=headers)).status_code == 200
+    await login(client, "manager")
+
+
 async def test_changing_roles_takes_effect_on_the_next_request(client):
     admin = await admin_headers(client)
     role = await create_role(client, admin, "Readers", ["users:read"])

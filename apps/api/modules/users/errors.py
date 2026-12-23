@@ -31,6 +31,14 @@ CANNOT_CHANGE_SELF = ErrorSpec(
         zh="不能停用自己或更改自己的角色", en="You cannot disable yourself or change your own roles"
     ),
 )
+CANNOT_RESET_OWN_PASSWORD = ErrorSpec(
+    403,
+    "users.cannot_reset_own_password",
+    LangText(
+        zh="自己的密碼請到設定頁更改",
+        en="Change your own password from the settings page",
+    ),
+)
 SUPER_ADMIN_PROTECTED = ErrorSpec(
     403,
     "users.super_admin_protected",
