@@ -10,8 +10,8 @@ disable-model-invocation: true
 兩個 repo 沒有共同的 git 歷史，不要用 merge 或 cherry-pick；固定的步驟都在 `scripts/sync.py`。
 
 1. **確認可以開始**：照 `feature-workflow` 第 1 步確認沒有開著的 PR，從最新的 `main` 開 `chore/sync-foundation`。
-   找不到 `.foundation.json` 時腳本會停下來：在 foundation 本身就到此為止；在子專案則問使用者 foundation 的
-   repo 位址，執行 `python3 .agents/skills/sync-foundation/scripts/sync.py init <位址>` 並 commit。
+   找不到 `.foundation.json` 時腳本會停下來：在 foundation 本身就到此為止；在子專案則執行
+   `python3 .agents/skills/sync-foundation/scripts/sync.py init` 並 commit；它找不到起點時，問使用者是從哪個 commit 開始的。
 2. **看這次會帶進什麼**：`python3 .agents/skills/sync-foundation/scripts/sync.py plan`（不動任何檔案），
    輸出的第一行是舊、新兩個 commit。
    - **先理解規則變了什麼**：`git diff <舊 commit> <新 commit> -- docs/foundation AGENTS.md`。

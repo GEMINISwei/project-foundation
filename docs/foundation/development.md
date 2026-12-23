@@ -45,7 +45,7 @@ make logs api        # 看某個服務的 log
 
 | 指令 | 用途 |
 |---|---|
-| `make init dev\|prod` | 產生 `.env`、檢查環境；`dev` 另外安裝相依 |
+| `make init dev\|prod` | 產生 `.env`、檢查環境；`dev` 另外安裝相依，並[記錄 foundation 的版本](workflow.md#同步紀錄) |
 | `make start`、`make stop` | 啟動、停止 |
 | `make status`、`make status volumes` | Docker 上的 container 與 volume；各 volume 的容量 |
 | `make logs [服務]`、`make logs trace <id>`、`make logs errors [分鐘]` | 看 log、追一次請求、列出最近的錯誤 |

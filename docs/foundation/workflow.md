@@ -117,11 +117,16 @@ foundation 的文件、註解、skill 與 hook 的提示只描述**現在**的�
 ### 同步紀錄
 
 子專案根目錄的 `.foundation.json`（進版控）記下 foundation 的位置與上次同步到的 commit。foundation 自己
-沒有這個檔案。建立子專案時執行一次：
+沒有這個檔案。
+
+建立子專案時由 `make init dev` 產生：用共同的 git 歷史，或第一個 commit 的內容（還沒 commit 時用目前的檔案），
+找出專案是從哪個 commit 開始的。第一個 commit 之前就改過檔案時對不到，它不會猜，要自己指定：
 
 ```bash
-python3 .agents/skills/sync-foundation/scripts/sync.py init <foundation 的 repo 位址>
+python3 .agents/skills/sync-foundation/scripts/sync.py init <foundation 的 repo 位址> <commit>
 ```
+
+已經有紀錄時 `make init dev` 不會更動它；`origin` 還指向 foundation 時當成 foundation 本身，不產生。
 
 ### 同步
 

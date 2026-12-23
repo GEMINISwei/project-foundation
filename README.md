@@ -67,13 +67,9 @@ flowchart LR
 
 ## 用這份骨架開新專案
 
-1. 複製這份目錄（或在 GitHub 用 **Use this template**），`make init dev`。
-2. 記下是從 foundation 的哪個 commit 開始的，之後才能同步它的更新
-   （[說明](docs/foundation/workflow.md#與-foundation-同步)）：
-
-   ```bash
-   python3 .agents/skills/sync-foundation/scripts/sync.py init <foundation 的 repo 位址>
-   ```
+1. 在 GitHub 用 **Use this template**（或複製這份目錄後 `git init`），先不改檔案，`make init dev`。
+2. 把 `make init dev` 產生的 `.foundation.json` commit 進去：它記下專案是從 foundation 的哪個 commit 開始的，
+   之後才能同步更新。沒有產生時照它的提示處理（[說明](docs/foundation/workflow.md#同步紀錄)）。
 
 3. 改寫這份 README、[`LICENSE`](LICENSE) 與 `.env.example` 的預設名稱。
 4. 照 [`docs/foundation/workflow.md`](docs/foundation/workflow.md#github-設定) 設定 GitHub（squash merge、`main` 的 ruleset）。

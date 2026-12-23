@@ -1,6 +1,6 @@
 """把 foundation 從上次同步之後的改動帶進子專案。
 
-    sync.py init <repo> [commit]   建立同步紀錄 (建立子專案時執行一次)
+    sync.py init [repo] [commit]   建立同步紀錄 (make init dev 會執行); 沒給 commit 就自己找
     sync.py plan                   列出這段期間的改動與每個檔案的處理方式, 不動任何檔案
     sync.py apply                  套用, 並把同步紀錄移到 foundation 最新的 commit
 
@@ -13,12 +13,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import NoReturn
 
 RECORD = ".foundation.json"
+FOUNDATION_REPO = "https://github.com/GEMINISwei/project-foundation.git"
 REF = "refs/foundation/main"
 # 歸子專案的檔案: foundation 改了也不帶。
 PROJECT_FILES = ("README.md", "CHANGELOG.md", "apps/api/app/version.py", RECORD)
@@ -46,16 +49,21 @@ TITLES = {
 }
 
 
-def fail(message: str) -> None:
+def fail(message: str) -> NoReturn:
     print(message, file=sys.stderr)
     sys.exit(1)
 
 
 def git(
-    *args: str, check: bool = True, stdin: bytes | None = None
+    *args: str,
+    check: bool = True,
+    stdin: bytes | None = None,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     command = ["git", *args]
-    result = subprocess.run(command, input=stdin, capture_output=True, check=False)  # noqa: S603 - 固定的 git 指令
+    result = subprocess.run(  # noqa: S603 - 固定的 git 指令
+        command, input=stdin, capture_output=True, check=False, env=env
+    )
     if check and result.returncode != 0:
         fail(f"git {' '.join(args)} 失敗：\n{result.stderr.decode(errors='replace').strip()}")
     return result
@@ -79,8 +87,7 @@ def read_record() -> dict[str, str]:
     if not path.exists():
         fail(
             f"找不到 {RECORD}：這裡是 foundation 本身，或子專案還沒建立同步紀錄。\n"
-            "子專案第一次使用前執行：python3 .agents/skills/sync-foundation/scripts/sync.py "
-            "init <foundation 的 repo 位址>"
+            "子專案第一次使用前執行：python3 .agents/skills/sync-foundation/scripts/sync.py init"
         )
     data: dict[str, str] = json.loads(path.read_text(encoding="utf-8"))
     return data
@@ -248,22 +255,68 @@ def run(apply: bool) -> None:
         print(f"\n已套用，{RECORD} 更新到 {head[:12]}。還沒 commit。")
 
 
+def same_repo(one: str, other: str) -> bool:
+    """同一個 repo 的 https 與 ssh 位址視為相同。"""
+
+    def normalize(url: str) -> str:
+        path = re.sub(r"^(\w+://)?([^@/]+@)?", "", url.strip()).replace(":", "/")
+        return path.rstrip("/").removesuffix(".git").lower()
+
+    return normalize(one) == normalize(other)
+
+
+def starting_tree() -> str:
+    """子專案一開始的內容: 第一個 commit 的 tree, 還沒有 commit 時是目前的檔案。"""
+    if git("rev-parse", "--quiet", "--verify", "HEAD", check=False).returncode == 0:
+        root = text("rev-list", "--max-parents=0", "HEAD").splitlines()[-1]
+        return text("rev-parse", f"{root}^{{tree}}")
+    with tempfile.TemporaryDirectory() as directory:
+        # 用暫時的 index, 不動使用者的。
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(directory, "index"))}
+        git("add", "--all", env=env)
+        return git("write-tree", env=env).stdout.decode().strip()
+
+
+def find_start(head: str) -> str | None:
+    """子專案是從 foundation 的哪個 commit 開始的, 找不到是 None。"""
+    shared = git("merge-base", "HEAD", head, check=False)
+    if shared.returncode == 0:
+        return shared.stdout.decode().strip()
+    start = starting_tree()
+    for line in text("log", "--format=%H %T", head).splitlines():
+        commit, content = line.split(" ")
+        if content == start:
+            return commit
+    return None
+
+
 def init(repo: str, commit: str | None) -> None:
     if Path(RECORD).exists():
         fail(f"{RECORD} 已經存在：{Path(RECORD).read_text(encoding='utf-8').strip()}")
+    origin = git("remote", "get-url", "origin", check=False).stdout.decode()
+    if same_repo(origin, repo):
+        print(f"origin 是 foundation 本身，不建立 {RECORD}。子專案把 origin 換成自己的再執行一次。")
+        return
     head = fetch(repo)
-    commit = text("rev-parse", "--verify", f"{commit}^{{commit}}") if commit else head
-    write_record(repo, commit)
-    print(f"已建立 {RECORD}：從 {commit[:12]} 開始同步。把它 commit 進去。")
+    start = text("rev-parse", "--verify", f"{commit}^{{commit}}") if commit else find_start(head)
+    if start is None:
+        fail(
+            "找不到這個專案是從 foundation 的哪個 commit 開始的（第一個 commit 之前就改過檔案）。\n"
+            "指定最接近的那一個：python3 .agents/skills/sync-foundation/scripts/sync.py "
+            f"init {repo} <commit>"
+        )
+    write_record(repo, start)
+    summary = text("log", "-1", "--format=%h（%cs）", start)
+    print(f"已建立 {RECORD}：這個專案從 foundation 的 {summary} 開始。把它 commit 進去。")
 
 
 def main(argv: list[str]) -> None:
-    if len(argv) in (2, 3) and argv[0] == "init":
-        init(argv[1], argv[2] if len(argv) == 3 else None)
+    if len(argv) in (1, 2, 3) and argv[0] == "init":
+        init(argv[1] if len(argv) > 1 else FOUNDATION_REPO, argv[2] if len(argv) == 3 else None)
     elif argv in (["plan"], ["apply"]):
         run(apply=argv == ["apply"])
     else:
-        fail("用法：sync.py init <repo> [commit] | plan | apply")
+        fail("用法：sync.py init [repo] [commit] | plan | apply")
 
 
 if __name__ == "__main__":
