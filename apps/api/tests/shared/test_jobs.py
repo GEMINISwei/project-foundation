@@ -253,6 +253,22 @@ async def test_a_database_error_is_recorded_without_the_values(db_ready):
     assert "submitted-secret" not in (failed.last_error or "")
 
 
+async def test_the_failure_log_shows_whether_attempts_are_used_up(db_ready, caplog):
+    job = await add(EXPLODE)
+    runner = worker(EXPLODE)
+    await runner.run_next()
+    async with independent_session() as session:
+        await session.execute(update(Job).values(run_at=datetime.now(UTC)))
+    await runner.run_next()
+    failures = [
+        record.msg
+        for record in caplog.records
+        if isinstance(record.msg, dict) and record.msg["event"] == "job_failed"
+    ]
+    assert [(entry["attempt"], entry["max_attempts"]) for entry in failures] == [(1, 2), (2, 2)]
+    assert {entry["job_id"] for entry in failures} == {str(job.id)}
+
+
 async def test_the_heartbeat_file_is_only_written_while_the_database_is_reachable(
     db_ready, tmp_path, monkeypatch
 ):

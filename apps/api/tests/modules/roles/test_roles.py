@@ -1,3 +1,5 @@
+import base64
+
 import pytest
 from sqlalchemy import text
 
@@ -206,6 +208,13 @@ async def test_the_newest_roles_come_first_across_pages(client):
     names = [[role["name"] for role in body["items"]] for body in (first, second)]
     assert names[0] == ["Role 2", "Role 1"]
     assert names[1][0] == "Role 0"  # 最後一筆是系統角色
+
+
+async def test_a_cursor_with_a_numeric_id_is_a_client_error(client):
+    headers = await admin_headers(client)
+    cursor = base64.urlsafe_b64encode(b'["2026-01-01T00:00:00+00:00", 5]').decode()
+    response = await client.get("/api/roles", headers=headers, params={"cursor": cursor})
+    assert (response.status_code, response.json()["code"]) == (400, "pagination.invalid_cursor")
 
 
 async def test_a_broken_cursor_is_a_client_error(client):
