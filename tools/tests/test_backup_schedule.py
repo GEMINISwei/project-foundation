@@ -265,6 +265,7 @@ def test_doctor_warns_when_no_run_succeeded_for_over_a_day():
     assert status == "警告"
 
 
-def test_a_schedule_that_has_not_run_yet_is_fine():
-    status, _detail = doctor.backup_line(Schedule(("02:00",), 10), None, NOW)
-    assert status == "正常"
+def test_doctor_warns_when_the_schedule_has_never_run():
+    status, detail = doctor.backup_line(Schedule(("02:00",), 10), None, NOW)
+    assert status == "警告"
+    assert "尚未執行" in detail
