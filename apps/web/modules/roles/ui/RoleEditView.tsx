@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation"
 import { useState } from "react"
-import { Button, Form, FormPageShell, Notify, useActionSubmit, useNotify } from "@/shared/ui"
+import { Button, Form, FormPageShell, NotifyList, useActionSubmit, useNotify } from "@/shared/ui"
 import { useT } from "@/shared/i18n/context"
 import { rolesMessages } from "../i18n"
 import { getRoleDisplayName } from "../constants"
@@ -28,7 +28,7 @@ export default function RoleEditView({ role, permissionOptions, canWrite }: Role
     : role.permissions.filter((item): item is AssignablePermission => item !== "*")
   const [permissions, setPermissions] = useState<AssignablePermission[]>(initial)
   const { isPending, submit, fieldError } = useActionSubmit()
-  const { notify, notifyError, closeNotify } = useNotify()
+  const { notices, notifyError, dismissNotice } = useNotify()
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -62,7 +62,7 @@ export default function RoleEditView({ role, permissionOptions, canWrite }: Role
           error={fieldError("permissions")}
           onChange={setPermissions}
         />
-        <Notify {...notify} onOpenChange={(open) => { if (!open) closeNotify() }} />
+        <NotifyList notices={notices} onDismiss={dismissNotice} />
       </Form>
     </FormPageShell>
   )

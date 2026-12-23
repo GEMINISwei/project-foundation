@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Container, ListPageHeader, Notify, useListFeedback } from "@/shared/ui"
+import { Container, ListPageHeader, NotifyList, useListFeedback } from "@/shared/ui"
 import type { PageMeta } from "@/shared/api/types"
 import { useT } from "@/shared/i18n/context"
 // 角色顯示名稱的規則 (系統角色走字典) 由 roles 模組唯一擁有, 這裡經 public entry 取用。
@@ -64,7 +64,9 @@ export default function UsersView({
     setDialog(nextDialog)
   }
 
-  const { notify, closeNotify, handleSuccess, handleError } = useListFeedback(closeSelectedDialog)
+  const {
+    notices, dismissNotice, handleSuccess, handleError,
+  } = useListFeedback(closeSelectedDialog)
 
   return (
     <Container size="lg" padded>
@@ -118,7 +120,7 @@ export default function UsersView({
         filters={filters}
       />
 
-      <Notify {...notify} onOpenChange={(open) => { if (!open) closeNotify() }} />
+      <NotifyList notices={notices} onDismiss={dismissNotice} />
     </Container>
   )
 }

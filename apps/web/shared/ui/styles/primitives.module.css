@@ -324,17 +324,31 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: var(--space-2);
   width: min(var(--container-toast), calc(100vw - var(--space-10)));
   pointer-events: none;
+}
+
+/* 進場時高度從 0 長到內容的高度, 其他幾則才會平順地被推開。
+   間距跟著內容一起長, 所以寫在卡片的 margin 而不是外層的 gap。 */
+.notifyItem {
+  display: grid;
+  grid-template-rows: 1fr;
+  max-width: 100%;
+  animation: notifyPush var(--dur-base) var(--ease-out);
+}
+
+.notifyItemClip {
+  display: flex;
+  min-height: 0;
 }
 
 .notify {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
-  width: fit-content;
-  max-width: 100%;
+  width: 100%;
+  height: fit-content;
+  margin-top: var(--space-2);
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);
   border: var(--border-width-hairline) solid var(--color-border-subtle);
@@ -342,7 +356,6 @@
   color: var(--color-text-body);
   box-shadow: var(--shadow-md);
   font-size: var(--fs-sm);
-  animation: notifySlideIn var(--dur-base) var(--ease-out);
   pointer-events: auto;
 }
 
@@ -392,6 +405,7 @@
   width: var(--size-icon-md);
   height: var(--size-icon-md);
   margin: -2px -2px 0 0;
+  padding: 0;
   border: none;
   background: transparent;
   color: inherit;
@@ -429,9 +443,8 @@
   }
 }
 
-@keyframes notifySlideIn {
-  from { opacity: 0; transform: translateX(20px); }
-  to { opacity: 1; transform: translateX(0); }
+@keyframes notifyPush {
+  from { opacity: 0; grid-template-rows: 0fr; }
 }
 
 .paginationBar {
@@ -548,9 +561,18 @@
   }
 
   .notifyViewport {
+    /* 放在上方: 手機的對話框從底部升起, 放下面會蓋住正要修改的欄位。 */
+    top: calc(var(--layout-mobile-header-height) + env(safe-area-inset-top) + var(--space-3));
     right: max(var(--space-4), env(safe-area-inset-right));
-    bottom: calc(var(--layout-bottom-nav-height) + max(var(--space-4), env(safe-area-inset-bottom)));
+    bottom: auto;
+    flex-direction: column-reverse;
+    align-items: stretch;
     width: calc(100vw - var(--space-8));
+  }
+
+  .notify {
+    margin-top: 0;
+    margin-bottom: var(--space-2);
   }
 
   .paginationBar {
