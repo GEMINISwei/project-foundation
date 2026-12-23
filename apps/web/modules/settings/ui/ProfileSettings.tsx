@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation"
 import { type FormEvent, useState } from "react"
-import { Button, Notify, TextInput, useActionSubmit, useNotify } from "@/shared/ui"
+import { Button, NotifyList, TextInput, useActionSubmit, useNotify } from "@/shared/ui"
 import { createActionFormData } from "@/shared/api/action-form-data"
 import { useLocale, useT } from "@/shared/i18n/context"
 import { updateOwnProfile } from "../actions"
@@ -17,7 +17,7 @@ export default function ProfileSettings({ nickname: initialNickname }: { nicknam
   const [nickname, setNickname] = useState(initialNickname)
   const [error, setError] = useState<string>()
   const { isPending, submit, fieldError } = useActionSubmit()
-  const { notify, notifyError, notifySuccess, closeNotify } = useNotify()
+  const { notices, notifyError, notifySuccess, dismissNotice, closeNotify } = useNotify()
 
   function changeNickname(value: string) {
     setNickname(value)
@@ -63,12 +63,7 @@ export default function ProfileSettings({ nickname: initialNickname }: { nicknam
         </div>
       </form>
 
-      <Notify
-        {...notify}
-        onOpenChange={(open) => {
-          if (!open) closeNotify()
-        }}
-      />
+      <NotifyList notices={notices} onDismiss={dismissNotice} />
     </section>
   )
 }

@@ -1,7 +1,7 @@
 "use client"
 
 import { type FormEvent, useState } from "react"
-import { Button, Notify, TextInput, useActionSubmit, useNotify } from "@/shared/ui"
+import { Button, NotifyList, TextInput, useActionSubmit, useNotify } from "@/shared/ui"
 import { createActionFormData } from "@/shared/api/action-form-data"
 import { useLocale, useT } from "@/shared/i18n/context"
 import { changeOwnPassword } from "../actions"
@@ -22,7 +22,7 @@ export default function PasswordSettings() {
   const [values, setValues] = useState<PasswordFormValues>(EMPTY_VALUES)
   const [errors, setErrors] = useState<PasswordFormErrors>({})
   const { isPending, submit, fieldError, clearFieldErrors } = useActionSubmit()
-  const { notify, notifyError, notifySuccess, closeNotify } = useNotify()
+  const { notices, notifyError, notifySuccess, dismissNotice, closeNotify } = useNotify()
 
   function changeValue(field: keyof PasswordFormValues) {
     return (value: string) => {
@@ -107,12 +107,7 @@ export default function PasswordSettings() {
         </div>
       </form>
 
-      <Notify
-        {...notify}
-        onOpenChange={(open) => {
-          if (!open) closeNotify()
-        }}
-      />
+      <NotifyList notices={notices} onDismiss={dismissNotice} />
     </section>
   )
 }

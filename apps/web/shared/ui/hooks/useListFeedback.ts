@@ -5,7 +5,7 @@ import { useNotify } from "./useNotify"
 
 export function useListFeedback(onSuccessCleanup?: () => void) {
   const router = useRouter()
-  const { notify, notifyError, notifySuccess, notifyInfo, closeNotify } = useNotify()
+  const { notify, notices, notifyError, notifySuccess, notifyInfo, dismissNotice } = useNotify()
 
   function handleSuccess(message: string) {
     onSuccessCleanup?.()
@@ -17,5 +17,8 @@ export function useListFeedback(onSuccessCleanup?: () => void) {
     notifyError(message)
   }
 
-  return { notify, closeNotify, handleSuccess, handleError, notifySuccess, notifyError, notifyInfo }
+  return {
+    notify, notices, dismissNotice,
+    handleSuccess, handleError, notifySuccess, notifyError, notifyInfo,
+  }
 }

@@ -5,7 +5,7 @@ import {
   Container,
   FilterDialog,
   ListPageHeader,
-  Notify,
+  NotifyList,
   useListFeedback,
   useStatusFilterOptions,
 } from "@/shared/ui"
@@ -59,7 +59,7 @@ export default function RolesView({
     setDialog("edit")
   }
 
-  const { notify, closeNotify, handleSuccess, handleError } = useListFeedback(closeDialog)
+  const { notices, dismissNotice, handleSuccess, handleError } = useListFeedback(closeDialog)
 
   return (
     <Container size="lg" padded>
@@ -112,7 +112,7 @@ export default function RolesView({
         onError={handleError}
       />
 
-      <Notify {...notify} onOpenChange={(open) => { if (!open) closeNotify() }} />
+      <NotifyList notices={notices} onDismiss={dismissNotice} />
     </Container>
   )
 }
