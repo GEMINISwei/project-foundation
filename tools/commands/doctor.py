@@ -222,7 +222,7 @@ def backup_line(
     if schedule is None:
         return "警告", "沒有定期備份 (make backup schedule 0200 10)"
     if last is None:
-        return "正常", f"{schedule.summary}；還沒執行過"
+        return "警告", f"{schedule.summary}；尚未執行"
     succeeded, when = last
     stamp = f"{when.astimezone():%Y-%m-%d %H:%M}"
     if not succeeded:
