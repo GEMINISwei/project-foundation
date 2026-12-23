@@ -27,7 +27,7 @@ type UserRowProps = {
   isSelf: boolean
   t: UsersT
   onEdit?: () => void
-  /** 沒給就不顯示「重設密碼」(超級管理者帳號)。 */
+  /** 沒給就不顯示「重設密碼」(超級管理者帳號與自己)。 */
   onResetPassword?: () => void
 }
 
