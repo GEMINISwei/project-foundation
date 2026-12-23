@@ -27,7 +27,7 @@ export function Modal({ title, open, children, width, onOpenChange }: ModalProps
   useEffect(() => {
     if (!open) return
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onOpenChangeRef.current?.(false)
+      if (event.key === "Escape" && !isComposing(event)) onOpenChangeRef.current?.(false)
       if (event.key === "Tab" && dialogRef.current) keepTabInside(dialogRef.current, event)
     }
     document.addEventListener("keydown", handleKeyDown)
@@ -74,6 +74,14 @@ export function Modal({ title, open, children, width, onOpenChange }: ModalProps
     </div>,
     document.body,
   )
+}
+
+/**
+ * 這一下按鍵是給輸入法的 (例如注音按 Escape 取消選字)。Safari 先結束組字才送出 keydown,
+ * `isComposing` 已經是 false, 只剩 `keyCode` 229 看得出來。
+ */
+function isComposing(event: KeyboardEvent) {
+  return event.isComposing || event.keyCode === 229
 }
 
 /** `aria-modal` 的對話框: Tab 在最後一個 (Shift+Tab 在第一個) 可聚焦元素時繞回另一端, 不跑到背景。 */
