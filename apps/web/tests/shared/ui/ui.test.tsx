@@ -162,6 +162,21 @@ describe("Modal", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
+  it.each([
+    ["組字中", { isComposing: true }],
+    // Safari 先結束組字才送出 keydown, 只剩 keyCode 229 看得出這一下是給輸入法的。
+    ["Safari 剛結束組字", { isComposing: false, keyCode: 229 }],
+  ])("輸入法取消選字的 Escape 不會關閉（%s）", (_name, init) => {
+    const onOpenChange = vi.fn()
+    render(<Modal title="測試" open onOpenChange={onOpenChange}><TextInput label="暱稱" /></Modal>)
+
+    screen.getByLabelText("暱稱").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, ...init }),
+    )
+
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
   it("開啟時掛在 body 底下，不受外層容器的 backdrop-filter 影響", () => {
     render(
       <div data-testid="host" style={{ backdropFilter: "blur(12px)" }}>
