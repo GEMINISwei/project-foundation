@@ -24,3 +24,18 @@ test("帳號或密碼錯誤時留在登入頁並顯示錯誤訊息", async ({ pa
   await expect(page.getByText("帳號或密碼錯誤")).toBeVisible()
   await expect(page).toHaveURL(/\/login/)
 })
+
+test("登入時斷線會留在表單並顯示提示，恢復後可以直接再送一次", async ({ page, context }) => {
+  await page.goto("/login")
+  await page.getByRole("textbox", { name: "帳號" }).fill(admin.username)
+  await page.getByLabel("密碼", { exact: true }).fill(admin.password)
+  const submit = page.getByRole("button", { name: "登入", exact: true })
+
+  await context.setOffline(true)
+  await submit.click()
+  await expect(page.getByText("登入失敗")).toBeVisible()
+
+  await context.setOffline(false)
+  await submit.click()
+  await expect(page.getByText("請從左側選單選擇功能開始使用。")).toBeVisible()
+})
