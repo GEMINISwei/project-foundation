@@ -76,7 +76,7 @@ def _decode(cursor: str) -> tuple[datetime, uuid.UUID]:
 
 def _beyond(column: Any, value: Any, backward: bool) -> ColumnElement[bool]:
     """沿著翻頁方向, 欄位值在游標之後。"""
-    result: ColumnElement[bool] = column < value if backward else column > value
+    result: ColumnElement[bool] = column > value if backward else column < value
     return result
 
 
@@ -87,7 +87,7 @@ async def paginate[M: Entity](
     where: Sequence[ColumnElement[bool]] = (),
     options: Sequence[ExecutableOption] = (),
 ) -> PageResult[M]:
-    """依建立時間由舊到新分頁。`options` 放關聯的載入方式 (selectinload), 不影響筆數。"""
+    """依建立時間由新到舊分頁。`options` 放關聯的載入方式 (selectinload), 不影響筆數。"""
     backward = params.direction == "prev"
     conditions = list(where)
     if params.cursor is not None:
@@ -99,9 +99,9 @@ async def paginate[M: Entity](
             )
         )
     ordering = (
-        (model.created_at.desc(), model.id.desc())
+        (model.created_at.asc(), model.id.asc())
         if backward
-        else (model.created_at.asc(), model.id.asc())
+        else (model.created_at.desc(), model.id.desc())
     )
     statement = (
         select(model)

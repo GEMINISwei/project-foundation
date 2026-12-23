@@ -294,6 +294,14 @@ async def test_reset_password_target_promoted_during_hashing_is_denied(client, m
     await login(client, "target")
 
 
+async def test_a_new_user_is_on_the_first_page(client):
+    admin = await admin_headers(client)
+    for name in ("amy", "bob", "cat"):
+        await create_user(client, admin, name)
+    body = (await client.get("/api/users", headers=admin, params={"limit": 2})).json()
+    assert [user["username"] for user in body["items"]] == ["cat", "bob"]
+
+
 async def test_nul_characters_are_rejected_as_invalid_input(client):
     # PostgreSQL 的文字欄位存不了 NUL 字元, JSON 與網址卻都寫得出來。
     admin = await admin_headers(client)

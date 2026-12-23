@@ -71,7 +71,7 @@ modules/<name>/
 - 資料表繼承 `Entity`（`shared/db/base.py`）：UUIDv7 主鍵、建立與更新時間。時間一律帶時區。
 - 一次請求（或一個任務、一次指令）是一個工作單元：一個 session、一個交易，結束時整批 commit 或 rollback。
   repository 用 `db()` 取得目前的 session，不必逐層傳。
-- 列表用游標分頁：`paginate(Model, params, where=[...])`，回應是 `Page[T]`。
+- 列表用游標分頁，由新到舊：`paginate(Model, params, where=[...])`，回應是 `Page[T]`。
 - 唯一約束衝突由 service 轉成自己的錯誤；外鍵違反由平台統一轉成 409。
 
 ### 模組之間的資料關聯

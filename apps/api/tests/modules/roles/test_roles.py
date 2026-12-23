@@ -191,6 +191,23 @@ async def test_cursor_pagination_walks_forward_and_back_without_gaps(client):
     assert back["items"] == second["items"]
 
 
+async def test_the_newest_roles_come_first_across_pages(client):
+    headers = await admin_headers(client)
+    for index in range(3):
+        await create_role(client, headers, f"Role {index}", [])
+
+    async def page(**params):
+        return (
+            await client.get("/api/roles", headers=headers, params={"limit": 2, **params})
+        ).json()
+
+    first = await page()
+    second = await page(cursor=first["next_cursor"])
+    names = [[role["name"] for role in body["items"]] for body in (first, second)]
+    assert names[0] == ["Role 2", "Role 1"]
+    assert names[1][0] == "Role 0"  # 最後一筆是系統角色
+
+
 async def test_a_broken_cursor_is_a_client_error(client):
     headers = await admin_headers(client)
     response = await client.get("/api/roles", headers=headers, params={"cursor": "garbage"})
